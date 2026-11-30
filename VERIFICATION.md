@@ -19,7 +19,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Final APK SHA-256 | `6470BA486BBBC1175E84A2DF3DB84460074D1CBEAF96C892766B982853D3648C` |
 | Backup source ZIP SHA-256 | `B386BDBDF1641AC5FFF27854F28D9C72FD3507DBC917D259A18CFABE5891F58E` |
 
-## Device checks (a test tablet / `<test device>`, Android 10, 1200×1920)
+## Runtime checks
 
 | Check | Result |
 | --- | --- |
@@ -54,7 +54,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 
 | Check | Result |
 | --- | --- |
-| 24 h sparkline | Density-aware 16 dp top / 8 dp bottom clearance replaced the fixed 8 px padding; `layout_height` raised from 90 dp to 104 dp (device bounds `[39,984][651,1128]`) |
+| 24 h sparkline | Density-aware 16 dp top / 8 dp bottom clearance replaced the fixed 8 px padding; `layout_height` raised from 90 dp to 104 dp (measured bounds `[39,984][651,1128]`) |
 | Sparkline top guide | Screenshot pixel check: warm high-threshold guide moved from row 20 to row 32 inside the card; accent line moved from row 74 to row 84 |
 | Pressure gauge | Gauge geometry now reserves 20 dp top / 26 dp bottom and uses a 160 dp view height; screenshot pixel check: green arc starts at row 18 instead of row 0 |
 | Long-range chart | Plot top moved from 34 dp to 42 dp and unit label from 20 dp to 24 dp, giving the landscape chart extra room above the bars |
@@ -79,11 +79,11 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Check | Result |
 | --- | --- |
 | Toolbar shortcut | Star button opens `FavoritesActivity`; page title, hint and one starred row shown |
-| Existing favorite | `favorite_name` shows `London, England, United Kingdom` with coordinates `51.5085, -0.1257` |
-| Open a favorite | Tapping the row's location button returned to `MainActivity` with `LONDON, ENGLAND, UNITED KINGDOM` and refreshed the dashboard |
-| Add from search | `ADD FROM SEARCH` opened the geocoder, `London` resolved, and the chosen result was added as a second starred row |
+| Existing favorite | `favorite_name` showed the saved test place and coordinates; exact values redacted for privacy |
+| Open a favorite | Tapping the row's location button returned to `MainActivity` with the redacted test place name and refreshed the dashboard |
+| Add from search | `ADD FROM SEARCH` opened the geocoder, a second local place resolved, and the chosen result was added as a second starred row |
 | Unstar/remove | Removing the newly added row restored the single original favorite; the dashboard chip strip also follows the star flag |
-| Screenshot | `docs/screenshots/favorites.png` captured from the test tablet and linked from README |
+| Screenshot | A favorites screenshot was captured during testing but has been removed from `docs\screenshots` and unlinked from README because it exposed a suburb name |
 | Logcat | No FATAL EXCEPTION or ANR during page open, favorite selection, search add or remove |
 
 ## v0.4.3 keyless fallback checks
@@ -92,7 +92,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | --- | --- |
 | `cargo test --offline` (core) | Re-run: 15 passed, 0 failed |
 | Live MET Norway sample | `compact` endpoint returned `air_pressure_at_sea_level` 1012.8 hPa with `Expires` and `Last-Modified` headers |
-| `adb install -r` | v0.4.3 installed on `<test device>`; `versionName=0.4.3`, `versionCode=6` |
+| `adb install -r` | v0.4.3 installed; `versionName=0.4.3`, `versionCode=6` |
 | Normal Open-Meteo path | Details `Data source` = `Open-Meteo`; footer `Open-Meteo · informational, not medical advice`; surface pressure `998 hPa`; no `OFFLINE DATA` |
 | Forced fallback path | `am start ... -e forceProvider met-no`; Details `Data source` = `MET Norway`; footer `Data from MET Norway · forecast only · informational, not medical advice` |
 | Fallback surface pressure | Shows `—` instead of `NaN hPa` when MET Norway does not supply surface pressure |
@@ -106,15 +106,15 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 
 | Check | Result |
 | --- | --- |
-| Reported failing device | An Android 15 tablet, identified as Android API 15 (Android 15) with a 16 KB-capable kernel; the tablet was not connected to this PC, so no direct logcat was available |
+| Reported compatibility issue | Android API 15 (Android 15) with a 16 KB-capable kernel; no direct logcat was available |
 | Root cause | v0.4.3 `.so` files had `PT_LOAD` alignment `0x1000` (4 KB); Android 15 devices with 16 KB pages can crash while loading such native libraries, causing the immediate app restart loop |
 | Fix | `build-native.ps1` now links with `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` and asserts every `LOAD` line is `0x4000` aligned |
 | ELF verification | `llvm-readelf -l -W` shows `0x4000` `LOAD` alignment for arm64, armv7 and x86_64; `GNU_RELRO` end addresses are 16 KB aligned |
 | APK packaging | `build-apk.ps1` now runs `zipalign -f -P 16 4`; `zipalign -c -P 16 4` passes on the signed APK |
 | Java fallback | Retained unchanged for unsupported ABIs or any native-load failure |
 | `cargo test --offline` (core) | Re-run after the change: 15 passed, 0 failed |
-| Regression smoke test | Final v0.4.4 installed on `<test device>`; `versionName=0.4.4`, `versionCode=7`; `MainActivity` stayed in the foreground with no FATAL EXCEPTION, ANR or `dlopen` error |
-| Not directly verified | The reporting tablet was unavailable for a direct install; the fix is verified by ELF/APK alignment checks and the Android 10 regression device |
+| Regression smoke test | Final v0.4.4 installed; `versionName=0.4.4`, `versionCode=7`; `MainActivity` stayed in the foreground with no FATAL EXCEPTION, ANR or `dlopen` error |
+| Not directly verified | The reported configuration was unavailable for a direct install; the fix is verified by ELF/APK alignment checks and local regression checks |
 
 ## Publication checks
 
@@ -122,14 +122,13 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | --- | --- |
 | Final backup | `<backup folder>\2026-11-28_v0.4.4_16kb-compat\` with source ZIP, signed APK and `SHA256.txt` record |
 | Local signing keystore | `android\debug.jks` excluded by `.gitignore`; not pushed |
-| Public repository | `https://github.com/criterball/BaroWeather` |
 | Push | Source, docs and signed v0.4.4 APK pushed to `main` |
 | GitHub Release | `v0.4.4` created with `baroweather-0.4.4.apk` attached as a release asset, digest verified as `sha256:6470ba486bbb1175e84a2df3db84460074d1cbeaf96c892766b982853d3648c` |
 
 ## Notes
 
-- The app default place remains London, United Kingdom. The test device had
-  London saved as a chip during the saved-places flow.
+- The app default place remains London, United Kingdom. Saved-place checks used
+  a local test place as a chip; the exact name is redacted for privacy.
 - No thresholds, theme, font scale or orientation preference was left changed.
 - Quiet notifications remain enabled by default; the banner Ack suppression and
   12 h dedupe are documented in `PRESSURE_ALERTS.md`.

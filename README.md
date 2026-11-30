@@ -5,22 +5,18 @@ tablets. Its distinguishing feature is an expanded barometric-pressure warning
 system: low, falling, and very high pressure are called out in a red banner at
 the top of the screen so pressure-sensitive users can take precautions.
 
-![BaroWeather dashboard on Android tablet in landscape](docs/screenshots/home-dashboard.png)
+![BaroWeather dashboard](docs/screenshots/home-dashboard.png)
 
-*Dashboard screenshot from the test tablet (a test tablet, Android 10).*
-
-![BaroWeather starred favorites page](docs/screenshots/favorites.png)
-
-*The dedicated starred-favorites page, also from the same test tablet.*
+*Dashboard screenshot.*
 
 Project folder: `<project folder>`
 
 ## Status
 
-Design pass: **complete**. v0.1–v0.3 code and APKs: **complete and device-smoke-tested**.
+Design pass: **complete**. v0.1–v0.3 code and APKs: **complete and verified**.
 v0.4.0 bonus set, v0.4.1 reading/rain refinements, v0.4.2 favorites page,
 v0.4.3 keyless MET Norway fallback and v0.4.4 Android 15/16 KB compatibility:
-**complete and device-smoke-tested**.
+**complete and verified**.
 
 - v0.2 added the long-range pressure histogram and reading/visibility settings.
 - v0.3 added full landscape layouts and an explicit orientation setting.
@@ -35,10 +31,9 @@ v0.4.3 keyless MET Norway fallback and v0.4.4 Android 15/16 KB compatibility:
   hourly forecast pressure when Open-Meteo is unavailable, with source display
   and provider-aware caching.
 - v0.4.4 rebuilds the native core with 16 KB ELF and APK alignment so the app
-  loads correctly on Android 15 tablets that use 16 KB memory pages, such as the
-  an Android 15 tablet (<tablet>).
+  loads correctly on Android 15 devices that use 16 KB memory pages.
 
-See `VERIFICATION.md` for the build and device results.
+See `VERIFICATION.md` for the build and verification results.
 
 ## Highlights
 
@@ -154,12 +149,6 @@ Output: `dist\android\baroweather-0.4.4.apk` (versionCode 7). Earlier signed
 APKs are retained locally for the backup record. The build script verifies
 16 KB `.so` alignment and applies `zipalign -P 16`. The local signing keystore
 `android\debug.jks` is deliberately excluded from the public repository.
-
-The connected test device is `<test device>` (a test tablet, Android 10).
-
-## Publishing
-
-Public repository: `https://github.com/criterball/BaroWeather`.
 
 The keyless MET Norway pressure fallback is included in v0.4.3; v0.4.4 adds the
 Android 15 / 16 KB page-size compatibility fix. Deferred to a later release: a

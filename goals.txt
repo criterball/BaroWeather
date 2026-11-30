@@ -65,7 +65,7 @@ ADDED IN v0.4.3
 ADDED IN v0.4.4
 ---------------
 - 16 KB ELF and APK alignment for the native core so the app loads on Android 15
-  tablets with 16 KB memory pages, such as some recent tablets.
+  devices with 16 KB memory pages.
 - Java fallback retained for unsupported ABIs or any native-load failure.
 
 OUT OF SCOPE FOR v0.1

@@ -19,7 +19,7 @@
 | 13 | Last forecast cached for offline viewing with timestamp | Done |
 | 14 | Phone single-column and tablet two-pane layouts | Done |
 | 15 | Dependency-free local build with signing | Done, v1/v2/v3 verified |
-| 16 | Live-device smoke test on a test tablet | Done |
+| 16 | Live smoke test | Done |
 
 ## v0.2 — complete
 
@@ -61,7 +61,7 @@
 | 3 | 110% text-scale option | Done, spinner now offers 100/110/125/150/175/200% plus system |
 | 4 | Large temperature stays on one line at 125% and above | Done, 52 sp base with automatic shrink to 28 sp and single-line layout |
 | 5 | Three new high-contrast themes | Done, blue, navy and matrix green alongside the four existing themes |
-| 6 | Version/APK bump | Done, v0.4.1 / versionCode 4, signed and device-verified |
+| 6 | Version/APK bump | Done, v0.4.1 / versionCode 4, signed and verified |
 
 ## v0.4.2 — complete
 
@@ -71,7 +71,7 @@
 | 2 | Star current place or add from search | Done, existing geocoder result is saved and starred without leaving the page |
 | 3 | Open a favorite | Done, returns name/lat/lon to `MainActivity`, switches place and refreshes |
 | 4 | Unstar/remove a favorite | Done, removes from starred list and dashboard chip strip |
-| 5 | Version/APK bump | Done, v0.4.2 / versionCode 5, signed and device-verified |
+| 5 | Version/APK bump | Done, v0.4.2 / versionCode 5, signed and verified |
 
 ## v0.4.3 — complete
 
@@ -82,7 +82,7 @@
 | 3 | Provider-aware MET Norway caching | Done, four-decimal coordinate key, `Expires`/`Last-Modified` handling, 30 min Nordic / 3 h global minimum interval |
 | 4 | Identifying User-Agent and attribution | Done, app/version/repository UA and `Data from MET Norway` source display in Details |
 | 5 | Forecast-only scope | Done, no past samples so 3 h/12 h past trend stays neutral; 92-day history and place search remain Open-Meteo; background jobs remain Open-Meteo-only |
-| 6 | Version/APK bump | Done, v0.4.3 / versionCode 6, signed and device-verified |
+| 6 | Version/APK bump | Done, v0.4.3 / versionCode 6, signed and verified |
 
 ## v0.4.4 — complete
 
@@ -90,7 +90,7 @@
 | --- | --- | --- |
 | 1 | Android 15 / 16 KB page-size compatibility | Done, native `.so` files relinked with 16 KB `PT_LOAD`/RELRO alignment via NDK linker flags |
 | 2 | APK packaging alignment | Done, `zipalign -f -P 16 4` verified on the signed APK |
-| 3 | Version/APK bump | Done, v0.4.4 / versionCode 7, signed and regression-tested on the Android 10 tablet |
+| 3 | Version/APK bump | Done, v0.4.4 / versionCode 7, signed and regression-tested |
 
 ## Remaining / later
 
@@ -98,7 +98,7 @@
 | --- | --- | --- |
 | 19 | Radar / government severe-weather alerts | Different providers, heavier data model |
 | 20 | Wear OS build | Out of scope for the phone/tablet APK |
-| 22 | Automated UI screenshots / instrumented tests | Host unit tests and manual device smoke test done; automation later |
+| 22 | Automated UI screenshots / instrumented tests | Host unit tests and manual smoke test done; automation later |
 | 30 | Full multi-provider replacement | Keyless MET Norway forecast-pressure fallback delivered in v0.4.3; a replacement matching Open-Meteo's 92-day archive and geocoding remains deferred |
 | 31 | Localisation | Deferred to the end of the list: Spanish, French, German and Polish after the other later work |
 

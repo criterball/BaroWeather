@@ -48,7 +48,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Landscape layout | Phone and tablet landscape two-pane layouts; chart bounds `[362,36][1920,1128]` |
 | High contrast light / 150% text | Tested and restored; no clipping or crash |
 | Orientation setting | `Landscape only` and `Follow device` both applied correctly |
-| Backups | `2026-11-27_v0.2_pre-horizontal`, `2026-11-27_v0.3_horizontal`, `2026-11-27_v0.3_pre-bonus` under `<backup folder>\` |
+| Backups | `2026-11-27_v0.2_pre-horizontal`, `2026-11-27_v0.3_horizontal`, `2026-11-27_v0.3_pre-bonus` in the local backup area |
 
 ## v0.4 top-edge spacing check
 
@@ -120,7 +120,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 
 | Check | Result |
 | --- | --- |
-| Final backup | `<backup folder>\2026-11-28_v0.4.4_16kb-compat\` with source ZIP, signed APK and `SHA256.txt` record |
+| Final backup | `2026-11-28_v0.4.4_16kb-compat` with source ZIP, signed APK and `SHA256.txt` record |
 | Local signing keystore | `android\debug.jks` excluded by `.gitignore`; not pushed |
 | Push | Source, docs and signed v0.4.4 APK pushed to `main` |
 | GitHub Release | `v0.4.4` created with `baroweather-0.4.4.apk` attached as a release asset, digest verified as `sha256:6470ba486bbb1175e84a2df3db84460074d1cbeaf96c892766b982853d3648c` |

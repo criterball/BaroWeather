@@ -6,20 +6,24 @@ $core = Join-Path $root 'core'
 $jni = Join-Path $PSScriptRoot 'jni\bw_jni.c'
 $jniOut = Join-Path $PSScriptRoot 'jniLibs'
 
-$ndk = if ($env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME } else { '<local tools folder>\sdk\ndk\27.2.12479018' }
+$ndk = $env:ANDROID_NDK_HOME
+if (-not $ndk) { throw 'Set ANDROID_NDK_HOME to your local Android NDK folder.' }
 $prebuilt = Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64'
 $bin = Join-Path $prebuilt 'bin'
 $jniInclude = Join-Path $prebuilt 'sysroot\usr\include'
 if (-not (Test-Path (Join-Path $jniInclude 'jni.h'))) { throw "NDK jni.h not found at $jniInclude" }
 
-$cargo = '<user profile>\.cargo\bin\cargo.exe'
+$cargo = if ($env:CARGO_BIN) { $env:CARGO_BIN } else { 'cargo' }
 $targets = @(
-    @{ Name = 'arm64-v8a'; Rust = 'aarch64-linux-android'; Cc = 'aarch64-linux-android27-clang.cmd' },
-    @{ Name = 'armeabi-v7a'; Rust = 'armv7-linux-androideabi'; Cc = 'armv7a-linux-androideabi27-clang.cmd' },
-    @{ Name = 'x86_64'; Rust = 'x86_64-linux-android'; Cc = 'x86_64-linux-android27-clang.cmd' }
+    @{ Name = 'arm64-v8a'; Rust = 'aarch64-linux-android'; Cc = 'aarch64-linux-android27-clang.cmd'; Env = 'AARCH64_LINUX_ANDROID' },
+    @{ Name = 'armeabi-v7a'; Rust = 'armv7-linux-androideabi'; Cc = 'armv7a-linux-androideabi27-clang.cmd'; Env = 'ARMV7_LINUX_ANDROIDEABI' },
+    @{ Name = 'x86_64'; Rust = 'x86_64-linux-android'; Cc = 'x86_64-linux-android27-clang.cmd'; Env = 'X86_64_LINUX_ANDROID' }
 )
 
 foreach ($t in $targets) {
+    Set-Item -Path "Env:CARGO_TARGET_$($t.Env)_AR" -Value (Join-Path $bin 'llvm-ar.exe')
+    Set-Item -Path "Env:CARGO_TARGET_$($t.Env)_LINKER" -Value (Join-Path $bin $t.Cc)
+
     Write-Host "Building Rust core for $($t.Rust)..."
     & $cargo build --offline --release --manifest-path (Join-Path $core 'Cargo.toml') --target $t.Rust
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $($t.Rust)" }

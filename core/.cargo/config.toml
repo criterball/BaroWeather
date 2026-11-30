@@ -1,11 +1,2 @@
-[target.aarch64-linux-android]
-ar = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe"
-linker = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android27-clang.cmd"
-
-[target.armv7-linux-androideabi]
-ar = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe"
-linker = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/armv7a-linux-androideabi27-clang.cmd"
-
-[target.x86_64-linux-android]
-ar = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe"
-linker = "<local tools folder>/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin/x86_64-linux-android27-clang.cmd"
+# Toolchain locations are supplied by android/build-native.ps1 through environment
+# variables. No machine-specific paths are stored in the repository.

@@ -3,13 +3,15 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $project = $PSScriptRoot
-$tools = if ($env:ANDROID_TOOLS_DIR) { $env:ANDROID_TOOLS_DIR } else { '<user profile>\AppData\Local\Temp\opencode\android-tools' }
+$tools = $env:ANDROID_TOOLS_DIR
+if (-not $tools) { throw 'Set ANDROID_TOOLS_DIR to your local Android tools folder.' }
 
 $jdk = Get-ChildItem (Join-Path $tools 'jdk17') -Directory | Where-Object Name -like 'jdk-*' | Select-Object -First 1 -ExpandProperty FullName
-$buildTools = if ($env:ANDROID_BUILD_TOOLS) { $env:ANDROID_BUILD_TOOLS } else { '<local tools folder>\sdk\build-tools\35.0.0' }
-$platform = if ($env:ANDROID_PLATFORM) { $env:ANDROID_PLATFORM } else { '<local tools folder>\sdk\platforms\android-35' }
+$buildTools = $env:ANDROID_BUILD_TOOLS
+$platform = $env:ANDROID_PLATFORM
+if (-not $buildTools -or -not $platform) { throw 'Set ANDROID_BUILD_TOOLS and ANDROID_PLATFORM to your local SDK folders.' }
 $androidJar = Join-Path $platform 'android.jar'
-$adb = '<user profile>\AppData\Local\Temp\opencode\platform-tools\platform-tools\adb.exe'
+$adb = if ($env:ANDROID_ADB) { $env:ANDROID_ADB } else { Join-Path $tools 'platform-tools\platform-tools\adb.exe' }
 
 foreach ($required in @($jdk, $buildTools, $androidJar)) {
     if (-not (Test-Path $required)) { throw "Missing build input: $required" }

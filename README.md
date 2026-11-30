@@ -9,8 +9,6 @@ the top of the screen so pressure-sensitive users can take precautions.
 
 *Dashboard screenshot.*
 
-Project folder: `<project folder>`
-
 ## Status
 
 Design pass: **complete**. v0.1–v0.3 code and APKs: **complete and verified**.
@@ -141,8 +139,13 @@ Build everything from the local toolchain (no Gradle and no network fetch of
 dependencies):
 
 ```powershell
-& '<project folder>\android\build-native.ps1'
-& '<project folder>\android\build-apk.ps1'
+$env:ANDROID_TOOLS_DIR = '<local tools folder>'
+$env:ANDROID_BUILD_TOOLS = '<local SDK build-tools folder>'
+$env:ANDROID_PLATFORM = '<local SDK platform folder>'
+$env:ANDROID_NDK_HOME = '<local NDK folder>'
+
+& '.\android\build-native.ps1'
+& '.\android\build-apk.ps1'
 ```
 
 Output: `dist\android\baroweather-0.4.4.apk` (versionCode 7). Earlier signed

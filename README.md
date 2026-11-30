@@ -7,7 +7,7 @@ the top of the screen so pressure-sensitive users can take precautions.
 
 ![BaroWeather dashboard](docs/screenshots/home-dashboard.png)
 
-*Dashboard screenshot.*
+*Dashboard view with a sample location.*
 
 ## Status
 

@@ -30,4 +30,7 @@ Desktop.ini
 # macOS build output (only the .dmg is published).
 macos/target/
 dist/macos/*.app/
+
+# Windows build output (only the .exe is published).
+windows/target/
 .DS_Store

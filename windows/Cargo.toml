@@ -1,0 +1,30 @@
+[package]
+name = "baroweather-win"
+version = "0.4.4"
+edition = "2021"
+publish = false
+description = "BaroWeather for Windows: pressure-first weather app sharing the Rust core with the Android and macOS builds"
+build = "build.rs"
+
+[dependencies]
+# The same pressure rules, units and weather codes as the Android app (unchanged).
+baroweather-core = { path = "../core" }
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "wgpu", "accesskit"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
+# Direct3D 12 for the wgpu renderer; includes the WARP software adapter, so the
+# app also opens on PCs without a GPU driver (VMs, Remote Desktop, basic display).
+wgpu = { version = "27", default-features = false, features = ["dx12"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -39,6 +39,11 @@ See `VERIFICATION.md` for the build and verification results.
 v0.4.4 release); details in
 [`macos/README.md`](macos/README.md).
 
+**Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
+works even without a graphics driver) lives in `windows/`. It looks the same as the Mac app and uses the same Rust
+core. Download `dist/windows/BaroWeather-0.4.4-windows-x64.exe`; details in
+[`windows/README.md`](windows/README.md).
+
 ## Highlights
 
 - **Pressure first.** Sea-level pressure, trend, gauge, sparkline and warning
@@ -138,6 +143,8 @@ text scales.
 | `dist/android/` | Built APK |
 | `macos/` | macOS app (Rust + egui) using the same `core/`; build scripts |
 | `dist/macos/` | Universal macOS app (.dmg) |
+| `windows/` | Windows app (Rust + egui) using the same `core/`; build scripts |
+| `dist/windows/` | Portable Windows app (.exe) |
 | `reports/` | Data-source notes |
 | Root docs | `DESIGN_GUI.md`, `PRESSURE_ALERTS.md`, `FEATURE_BACKLOG.md`, `VERIFICATION.md`, `goals.txt` |
 
@@ -172,6 +179,8 @@ the end of `FEATURE_BACKLOG.md`.
 - Android app, Rust core and the original repository: built with
   [opencode](https://opencode.ai) using the Big Pickle model.
 - macOS version (`macos/`): built with Claude Code, reusing the same Rust core.
+- Windows version (`windows/`): built with Claude Code from the macOS version,
+  reusing the same Rust core.
 - Weather data: [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and
   [MET Norway](https://api.met.no) Locationforecast (CC BY 4.0).
 

@@ -165,3 +165,12 @@ Android 15 / 16 KB page-size compatibility fix. Deferred to a later release: a
 full multi-provider replacement with comparable 92-day archive and geocoding,
 plus localisation into Spanish, French, German and Polish. Those are listed at
 the end of `FEATURE_BACKLOG.md`.
+
+## Credits
+
+- Android app, Rust core and the original repository: built with
+  [opencode](https://opencode.ai) using the Big Pickle model.
+- macOS version (`macos/`): built with Claude Code, reusing the same Rust core.
+- Weather data: [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and
+  [MET Norway](https://api.met.no) Locationforecast (CC BY 4.0).
+

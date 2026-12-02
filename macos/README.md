@@ -34,6 +34,11 @@ layout (single column when the window is narrow):
 - Starred favorites page and chip strip, place search, private symptom log.
 - Settings: units, thresholds and trend sensitivity, banner and notifications,
   100–200 % text size, all seven themes, chart patterns, reduce motion.
+- Hover help: rest the pointer on almost anything for 3 seconds (values, chips,
+  gauge, sparkline, hourly cards, 7-day columns, details, chart summary) for a
+  short explanation. For example, the 7-day bar is a temperature range, not a
+  trend: grey = the week's coldest-to-warmest span, coloured = that day's low to
+  high, shaded cold to warm.
 - Data: Open-Meteo first; keyless MET Norway Locationforecast fallback with the
   identifying User-Agent, `Expires`/`Last-Modified` handling and 30 min Nordic /
   3 h global minimum intervals; last forecast cached for offline use.

@@ -149,15 +149,49 @@ pub fn sparkline(p: &egui::Painter, rect: Rect, values: &[f64], low: f64, high: 
     p.circle_filled(pts[imax], 3.5, c.warm);
 }
 
-/// Daily min/max temperature bar against the week's overall range.
+/// Daily temperature range bar (Android RangeBarView): rounded track = the
+/// week's coldest-to-warmest span; the day's low-to-high segment is cut from a
+/// cold-to-warm gradient (accent → warm → alert) that spans the whole track.
 pub fn range_bar(p: &egui::Painter, rect: Rect, lo: f64, hi: f64, week_lo: f64, week_hi: f64, c: &Palette) {
+    let h = 6.0_f32;
     let y = rect.center().y;
-    p.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(4.0_f32, c.divider));
+    let track = Rect::from_min_max(pos2(rect.left(), y - h / 2.0), pos2(rect.right(), y + h / 2.0));
+    p.rect_filled(track, h / 2.0, c.divider);
     if lo.is_nan() || hi.is_nan() || week_hi <= week_lo {
         return;
     }
-    let x = |t: f64| rect.left() + ((t - week_lo) / (week_hi - week_lo)) as f32 * rect.width();
-    p.line_segment([pos2(x(lo), y), pos2(x(hi), y)], Stroke::new(4.0_f32, c.warm));
+    let w = track.width();
+    let x = |t: f64| (track.left() + ((t - week_lo) / (week_hi - week_lo)) as f32 * w).clamp(track.left(), track.right());
+    let (x0, x1) = (x(lo), x(hi).max(x(lo) + 1.0));
+    let colour = |xx: f32| {
+        let t = ((xx - track.left()) / w).clamp(0.0, 1.0);
+        let (a, b, f) = if t < 0.5 { (c.accent, c.warm, t * 2.0) } else { (c.warm, c.alert, (t - 0.5) * 2.0) };
+        Color32::from_rgb(
+            (a.r() as f32 + (b.r() as f32 - a.r() as f32) * f) as u8,
+            (a.g() as f32 + (b.g() as f32 - a.g() as f32) * f) as u8,
+            (a.b() as f32 + (b.b() as f32 - a.b() as f32) * f) as u8,
+        )
+    };
+    let mut stops = vec![x0];
+    let mid = track.left() + w / 2.0;
+    if mid > x0 && mid < x1 {
+        stops.push(mid);
+    }
+    stops.push(x1);
+    let mut mesh = egui::Mesh::default();
+    for (i, sx) in stops.iter().enumerate() {
+        let col = colour(*sx);
+        mesh.colored_vertex(pos2(*sx, track.top()), col);
+        mesh.colored_vertex(pos2(*sx, track.bottom()), col);
+        if i > 0 {
+            let b = (i as u32) * 2;
+            mesh.add_triangle(b - 2, b - 1, b);
+            mesh.add_triangle(b - 1, b + 1, b);
+        }
+    }
+    p.add(Shape::mesh(mesh));
+    p.circle_filled(pos2(x0, y), h / 2.0, colour(x0));
+    p.circle_filled(pos2(x1, y), h / 2.0, colour(x1));
 }
 
 /// Banner icon: small gauge with an up or down arrow.

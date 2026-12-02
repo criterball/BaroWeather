@@ -72,6 +72,8 @@ impl App {
         let s = store::load_settings();
         let pal = theme::palette(s.theme);
         theme::apply(&cc.egui_ctx, &pal);
+        // Explanations appear after hovering for 3 seconds (they are extra help, not clutter).
+        cc.egui_ctx.style_mut(|st| st.interaction.tooltip_delay = 3.0);
         let mut app = App {
             pal,
             data: None,
@@ -227,10 +229,41 @@ fn card(ui: &mut egui::Ui, c: &Palette, raised: bool, add: impl FnOnce(&mut egui
     ui.add_space(10.0);
 }
 
-fn chip(ui: &mut egui::Ui, c: &Palette, text: &str, col: Color32) {
-    egui::Frame::new().fill(col.gamma_multiply(0.18)).stroke(Stroke::new(1.0_f32, col)).corner_radius(10.0_f32).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
-        ui.label(RichText::new(text).size(12.5).color(c.text));
-    });
+fn chip(ui: &mut egui::Ui, c: &Palette, text: &str, col: Color32) -> egui::Response {
+    egui::Frame::new()
+        .fill(col.gamma_multiply(0.18))
+        .stroke(Stroke::new(1.0_f32, col))
+        .corner_radius(10.0_f32)
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(12.5).color(c.text));
+        })
+        .response
+        .interact(Sense::hover())
+}
+
+/// A label that explains itself after the hover delay.
+fn tip(r: egui::Response, text: &str) -> egui::Response {
+    r.on_hover_text(text)
+}
+
+fn detail_help(k: &str) -> &'static str {
+    match k {
+        "Wind" => "Average wind speed and the direction it blows from; gusts are short peaks",
+        "Humidity" => "Relative humidity. Dew point: the temperature at which the air would be saturated",
+        "UV index" => "Sunburn risk this hour: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11+ extreme",
+        "Visibility" => "How far you can see clearly",
+        "Sun" => "Sunrise – sunset today and the length of daylight",
+        "Precipitation now" => "Rain or snow falling this hour",
+        "Rain today" => "Total rain expected over today",
+        "Cloud cover" => "Share of the sky covered by cloud",
+        "Surface pressure" => "Actual air pressure at ground level (depends on altitude)",
+        "Sea-level pressure" => "Pressure adjusted to sea level, so places at different heights compare fairly — used for all warnings",
+        "Coordinates" => "Latitude, longitude of the selected place",
+        "Elevation" => "Height above sea level used by the weather model",
+        "Data source" => "Open-Meteo was unavailable, so this forecast comes from MET Norway",
+        _ => "",
+    }
 }
 
 fn label2(ui: &mut egui::Ui, c: &Palette, t: impl Into<String>) {
@@ -314,19 +347,19 @@ impl App {
                 self.page = Page::Search;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.selectable_label(self.page == Page::Settings, "Settings").clicked() {
+                if ui.selectable_label(self.page == Page::Settings, "Settings").on_hover_text("Units, alert thresholds, notifications, text size, themes").clicked() {
                     self.page = Page::Settings;
                 }
-                if ui.selectable_label(self.page == Page::Symptoms, "Symptoms").clicked() {
+                if ui.selectable_label(self.page == Page::Symptoms, "Symptoms").on_hover_text("Private symptom log, saved with the pressure at the time").clicked() {
                     self.page = Page::Symptoms;
                 }
                 if ui.selectable_label(self.page == Page::History, "History").on_hover_text("Long-range pressure chart").clicked() {
                     self.open_history();
                 }
-                if ui.selectable_label(self.page == Page::Favorites, "★ Favorites").clicked() {
+                if ui.selectable_label(self.page == Page::Favorites, "★ Favorites").on_hover_text("Starred places — also shown as chips under the toolbar").clicked() {
                     self.page = Page::Favorites;
                 }
-                if ui.add_enabled(self.jobs.is_empty(), egui::Button::new("⟳ Refresh")).clicked() {
+                if ui.add_enabled(self.jobs.is_empty(), egui::Button::new("⟳ Refresh")).on_hover_text("Fetch the latest forecast now (it also refreshes every 30 minutes)").clicked() {
                     self.refresh();
                 }
             });
@@ -349,7 +382,8 @@ impl App {
         let w = ui.available_width();
         if a.level.is_warning() && self.s.banner_enabled && !acked {
             let falling = matches!(a.level, AlertLevel::LowNow | AlertLevel::IncomingLow);
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 78.0), Sense::hover());
+            let (rect, bresp) = ui.allocate_exact_size(vec2(w, 78.0), Sense::hover());
+            tip(bresp, "Pressure warning: low or very high pressure now, or a fall/rise or threshold crossing expected within 12 hours. Values: now · change over 3 h and 12 h · forecast range for the next 12 h.");
             let p = ui.painter_at(rect);
             draw::gradient(&p, rect, c.alert, c.alert_deep);
             draw::banner_icon(&p, Rect::from_min_size(rect.min + vec2(14.0, 15.0), vec2(48.0, 48.0)), falling);
@@ -365,7 +399,7 @@ impl App {
             p.text(rect.min + vec2(76.0, 44.0), Align2::LEFT_TOP, sub, FontId::proportional(13.5), Color32::WHITE.gamma_multiply(0.92));
             let mut ui2 = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.right() - 220.0, rect.top() + 22.0), rect.right_bottom() - vec2(14.0, 18.0))).layout(Layout::right_to_left(Align::Center)));
             let white = |t: &str| egui::Button::new(RichText::new(t).color(Color32::WHITE).strong()).fill(Color32::from_black_alpha(60)).stroke(Stroke::new(1.0_f32, Color32::WHITE));
-            if ui2.add(white("WHY?")).clicked() {
+            if ui2.add(white("WHY?")).on_hover_text("Explain this warning and the thresholds used").clicked() {
                 self.why = true;
             }
             if ui2.add(white("Ack 1 h")).on_hover_text("Hide the banner for one hour").clicked() {
@@ -383,7 +417,7 @@ impl App {
             let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
             ui.painter().rect_filled(rect, 0.0_f32, col.gamma_multiply(0.85));
             ui.painter().text(rect.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(13.5), Color32::WHITE);
-            if resp.on_hover_text("Why?").clicked() {
+            if resp.on_hover_text("No pressure warning right now. Click for how warnings are decided.").clicked() {
                 self.why = true;
             }
         }
@@ -498,22 +532,25 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
                 draw::condition_icon(ui.painter(), r, d.current.weather_code, d.current.is_day, &c);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(fmt::temp(s, d.current.temperature)).size(52.0).strong());
-                    ui.label(RichText::new(weather::description(d.current.weather_code)).size(16.0));
+                    tip(ui.label(RichText::new(fmt::temp(s, d.current.temperature)).size(52.0).strong()), "Air temperature now (2 m above ground)");
+                    tip(ui.label(RichText::new(weather::description(d.current.weather_code)).size(16.0)), "Current conditions");
                 });
             });
             let today = d.days.first();
             let hi_lo = today.map(|t| format!("H {}  L {}", fmt::temp(s, t.temperature_max), fmt::temp(s, t.temperature_min))).unwrap_or_default();
-            label2(ui, &c, format!("Feels like {} · {} · {}", fmt::temp(s, d.current.apparent_temperature), hi_lo, if d.current.is_day { "Day" } else { "Night" }));
+            tip(
+                ui.label(RichText::new(format!("Feels like {} · {} · {}", fmt::temp(s, d.current.apparent_temperature), hi_lo, if d.current.is_day { "Day" } else { "Night" })).size(12.5).color(c.text2)),
+                "Feels like: apparent temperature including wind and humidity. H / L: today's forecast high and low.",
+            );
             ui.add_space(6.0);
             let ni = model::now_index(d);
             let hour = d.hours.get(ni);
             ui.horizontal_wrapped(|ui| {
                 let rain = format!("Rain {} · {}", fmt::pct(hour.map(|h| h.precipitation_probability).unwrap_or(f64::NAN)), fmt::mm(today.map(|t| t.precipitation_sum).unwrap_or(f64::NAN)));
-                chip(ui, &c, &rain, c.accent);
+                tip(chip(ui, &c, &rain, c.accent), "Chance of rain this hour · total rain expected today");
                 let uv = hour.map(|h| h.uv_index).unwrap_or(f64::NAN);
-                chip(ui, &c, &format!("UV {} {}", if uv.is_nan() { "—".into() } else { format!("{uv:.0}") }, fmt::uv_text(uv)), c.warm);
-                chip(ui, &c, &format!("Wind {} {}", fmt::wind(s, d.current.wind_speed), fmt::compass(d.current.wind_direction)), c.text2);
+                tip(chip(ui, &c, &format!("UV {} {}", if uv.is_nan() { "—".into() } else { format!("{uv:.0}") }, fmt::uv_text(uv)), c.warm), "UV index this hour (0–2 low … 11+ extreme)");
+                tip(chip(ui, &c, &format!("Wind {} {}", fmt::wind(s, d.current.wind_speed), fmt::compass(d.current.wind_direction)), c.text2), "Wind speed now and the direction it blows from");
             });
         });
     }
@@ -529,12 +566,12 @@ impl App {
             label2(ui, &c, "SEA-LEVEL PRESSURE");
             ui.horizontal(|ui| {
                 let r = ui.add(egui::Label::new(RichText::new(fmt::pressure(s, e.current)).size(34.0).strong()).sense(Sense::click()));
-                if r.on_hover_text("Open the long-range history").clicked() {
+                if r.on_hover_text("Sea-level pressure now (adjusted to sea level so places compare fairly). Click for the long-range history.").clicked() {
                     open_hist = true;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (i, n) in [(2, "mmHg"), (1, "inHg"), (0, "hPa")] {
-                        if ui.selectable_label(unit == i, n).clicked() {
+                        if ui.selectable_label(unit == i, n).on_hover_text(format!("Show pressure in {n}")).clicked() {
                             unit = i;
                         }
                     }
@@ -544,35 +581,49 @@ impl App {
             let d12 = e.current - e.h12;
             ui.horizontal(|ui| {
                 let arrow = if d3 < -0.5 { "⬇ falling" } else if d3 > 0.5 { "⬆ rising" } else { "➡ steady" };
-                ui.label(RichText::new(arrow).size(14.0).color(c.accent));
-                chip(ui, &c, &format!("3 h {}", fmt::signed(d3)), if d3.abs() >= s.drop3_hpa { c.alert } else { c.divider });
-                chip(ui, &c, &format!("12 h {}", fmt::signed(d12)), if d12.abs() >= s.change12_hpa { c.alert } else { c.divider });
+                tip(ui.label(RichText::new(arrow).size(14.0).color(c.accent)), "Direction of change over the last 3 hours (more than 0.5 hPa counts)");
+                tip(
+                    chip(ui, &c, &format!("3 h {}", fmt::signed(d3)), if d3.abs() >= s.drop3_hpa { c.alert } else { c.divider }),
+                    &format!("Change over the last 3 hours. Red outline when it reaches your 3 h alert sensitivity ({:.1} hPa).", s.drop3_hpa),
+                );
+                tip(
+                    chip(ui, &c, &format!("12 h {}", fmt::signed(d12)), if d12.abs() >= s.change12_hpa { c.alert } else { c.divider }),
+                    &format!("Change over the last 12 hours. Red outline when it reaches your 12 h alert sensitivity ({:.1} hPa).", s.change12_hpa),
+                );
             });
             ui.add_space(4.0);
             let value = if reduce { e.current as f32 } else { ui.ctx().animate_value_with_time(egui::Id::new("needle"), e.current as f32, 0.25) };
             let (gr, gresp) = ui.allocate_exact_size(vec2(ui.available_width(), 170.0), Sense::click());
             draw::gauge(ui.painter(), gr, value as f64, s.low_hpa, s.high_hpa, &c);
-            if gresp.on_hover_text("Open the long-range history").clicked() {
+            if gresp
+                .on_hover_text(format!(
+                    "Gauge from 980 to 1045 hPa. Red zone: low (below {}). Green: normal. Amber: very high (above {}). The needle shows pressure now. Click for the long-range history.",
+                    fmt::pressure(s, s.low_hpa),
+                    fmt::pressure(s, s.high_hpa)
+                ))
+                .clicked()
+            {
                 open_hist = true;
             }
             label2(ui, &c, "Last 24 h");
             let from = e.now_index.saturating_sub(24);
             let vals: Vec<f64> = d.hours.get(from..=e.now_index.min(d.hours.len().saturating_sub(1))).unwrap_or(&[]).iter().map(|h| h.pressure_msl).collect();
-            let (sr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
+            let (sr, sresp) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
+            tip(sresp, "Sea-level pressure over the last 24 hours. Dashed lines: low (red) and very-high (amber) thresholds when in range. Dots: lowest (red) and highest (amber) points.");
             ui.painter().rect_filled(sr, 8.0_f32, c.surface_raised);
             draw::sparkline(ui.painter(), sr, &vals, s.low_hpa, s.high_hpa, &c);
             ui.add_space(6.0);
             egui::Grid::new("ptable").num_columns(2).spacing([24.0, 3.0]).show(ui, |ui| {
-                for (k, v) in [
-                    ("Current", fmt::pressure(s, e.current)),
-                    ("3 h ago", fmt::pressure(s, e.h3)),
-                    ("12 h ago", fmt::pressure(s, e.h12)),
-                    ("24 h min", fmt::pressure(s, e.min24)),
-                    ("24 h max", fmt::pressure(s, e.max24)),
-                    ("Next 12 h", format!("{} – {}", fmt::pressure(s, e.forecast_min), fmt::pressure(s, e.forecast_max))),
+                for (k, v, why) in [
+                    ("Current", fmt::pressure(s, e.current), "Sea-level pressure now"),
+                    ("3 h ago", fmt::pressure(s, e.h3), "Pressure 3 hours ago — used for the 3 h trend"),
+                    ("12 h ago", fmt::pressure(s, e.h12), "Pressure 12 hours ago — used for the 12 h trend"),
+                    ("24 h min", fmt::pressure(s, e.min24), "Lowest pressure in the last 24 hours"),
+                    ("24 h max", fmt::pressure(s, e.max24), "Highest pressure in the last 24 hours"),
+                    ("Next 12 h", format!("{} – {}", fmt::pressure(s, e.forecast_min), fmt::pressure(s, e.forecast_max)), "Forecast lowest and highest pressure in the next 12 hours — used for incoming warnings"),
                 ] {
-                    label2(ui, &c, k);
-                    ui.label(v);
+                    tip(ui.label(RichText::new(k).size(12.5).color(c.text2)), why);
+                    tip(ui.label(v), why);
                     ui.end_row();
                 }
             });
@@ -588,7 +639,10 @@ impl App {
                 }
                 AlertLevel::Stable => "Stable".into(),
             };
-            ui.label(RichText::new(status).strong().color(if e.assessment.level.is_warning() { c.alert } else { c.ok }));
+            tip(
+                ui.label(RichText::new(status).strong().color(if e.assessment.level.is_warning() { c.alert } else { c.ok })),
+                "Here now: a threshold is crossed. Incoming: expected within 12 hours. Stable: no warning.",
+            );
         });
         if unit != self.s.pressure_unit {
             self.s.pressure_unit = unit;
@@ -606,9 +660,9 @@ impl App {
         let mut go = false;
         card(ui, &c, false, |ui| {
             label2(ui, &c, "PRESSURE STORY");
-            ui.label(RichText::new(text).size(15.0));
+            tip(ui.label(RichText::new(text).size(15.0)), "Plain-language summary from the same assessment that drives the banner and notifications");
             ui.add_space(6.0);
-            go = ui.button("ADD SYMPTOMS").clicked();
+            go = ui.button("ADD SYMPTOMS").on_hover_text("Note how you feel; saved with the pressure right now").clicked();
             label2(ui, &c, "Informational weather guidance, not medical advice.");
         });
         if go {
@@ -646,7 +700,14 @@ impl App {
                         p.text(r.center_top() + vec2(0.0, 108.0), Align2::CENTER_TOP, fmt::pressure_num(s, h.pressure_msl), FontId::proportional(12.0), c.text2);
                         let y = if hi > lo { r.bottom() - 10.0 - ((h.pressure_msl - lo) / (hi - lo)) as f32 * 14.0 } else { r.bottom() - 17.0 };
                         centers.push(pos2(r.center().x, y));
-                        if resp.on_hover_text("Show details").clicked() {
+                        let card_tip = format!(
+                            "{}: {} · {} chance of rain · sea-level pressure {}. Click for wind, cloud and rain amount. The line along the bottom follows pressure across the hours.",
+                            if *i == ni { "Now".to_string() } else { fmt::hhmm(&h.time) },
+                            fmt::temp(s, h.temperature),
+                            fmt::pct(h.precipitation_probability),
+                            fmt::pressure(s, h.pressure_msl)
+                        );
+                        if resp.on_hover_text(card_tip).clicked() {
                             sel = if on { None } else { Some(*i) };
                         }
                     }
@@ -685,15 +746,26 @@ impl App {
             for (i, day) in d.days.iter().enumerate().take(7) {
                 let on = sel == Some(i);
                 let resp = ui.horizontal(|ui| {
-                    ui.add_sized([56.0, 30.0], egui::Label::new(RichText::new(fmt::day_name(&day.time, i)).strong()));
-                    let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                    tip(ui.add_sized([56.0, 30.0], egui::Label::new(RichText::new(fmt::day_name(&day.time, i)).strong())), "Click the row for rain amount, pressure range and sunrise/sunset");
+                    let (r, ir) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
                     draw::condition_icon(ui.painter(), r, day.weather_code, true, &c);
-                    ui.add_sized([160.0, 30.0], egui::Label::new(weather::description(day.weather_code)).truncate());
-                    ui.add_sized([46.0, 30.0], egui::Label::new(RichText::new(fmt::pct(day.precipitation_probability)).color(c.accent)));
-                    ui.add_sized([36.0, 30.0], egui::Label::new(RichText::new(fmt::temp(s, day.temperature_min)).color(c.text2)));
-                    let (br, _) = ui.allocate_exact_size(vec2((ui.available_width() - 50.0).clamp(40.0, 220.0), 30.0), Sense::hover());
+                    tip(ir, weather::description(day.weather_code));
+                    tip(ui.add_sized([160.0, 30.0], egui::Label::new(weather::description(day.weather_code)).truncate()), "Main conditions expected that day");
+                    tip(ui.add_sized([46.0, 30.0], egui::Label::new(RichText::new(fmt::pct(day.precipitation_probability)).color(c.accent))), "Highest chance of rain during the day");
+                    tip(ui.add_sized([36.0, 30.0], egui::Label::new(RichText::new(fmt::temp(s, day.temperature_min)).color(c.text2))), "Lowest temperature (usually overnight)");
+                    let (br, bresp) = ui.allocate_exact_size(vec2((ui.available_width() - 50.0).clamp(40.0, 220.0), 30.0), Sense::hover());
                     draw::range_bar(ui.painter(), br, day.temperature_min, day.temperature_max, wlo, whi, &c);
-                    ui.label(fmt::temp(s, day.temperature_max));
+                    tip(
+                        bresp,
+                        &format!(
+                            "Temperature range, not a trend. The grey track spans the whole week, {} to {}. The coloured part is this day, {} to {}, shaded cold (left) to warm (right).",
+                            fmt::temp(s, wlo),
+                            fmt::temp(s, whi),
+                            fmt::temp(s, day.temperature_min),
+                            fmt::temp(s, day.temperature_max)
+                        ),
+                    );
+                    tip(ui.label(fmt::temp(s, day.temperature_max)), "Highest temperature (usually afternoon)");
                 });
                 if resp.response.interact(Sense::click()).clicked() {
                     sel = if on { None } else { Some(i) };
@@ -739,10 +811,11 @@ impl App {
             label2(ui, &c, "DETAILS");
             egui::Grid::new("details").num_columns(cols).spacing([18.0, 10.0]).min_col_width((ui.available_width() / cols as f32) - 18.0).show(ui, |ui| {
                 for (i, (k, v)) in items.iter().enumerate() {
-                    ui.vertical(|ui| {
+                    let r = ui.vertical(|ui| {
                         label2(ui, &c, *k);
                         ui.label(RichText::new(v).size(15.0));
                     });
+                    tip(r.response.interact(Sense::hover()), detail_help(k));
                     if (i + 1) % cols == 0 {
                         ui.end_row();
                     }
@@ -776,12 +849,12 @@ impl App {
         let mut export_csv = false;
         let mut export_png = false;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.hist.hourly, false, "Daily");
-            ui.selectable_value(&mut self.hist.hourly, true, "Hourly");
+            ui.selectable_value(&mut self.hist.hourly, false, "Daily").on_hover_text("One bar per day: the daily average (hover a bar for its min and max)");
+            ui.selectable_value(&mut self.hist.hourly, true, "Hourly").on_hover_text("One bar per hour");
             ui.separator();
-            ui.selectable_value(&mut self.hist.window, Window::Week, "7 DAYS");
-            ui.selectable_value(&mut self.hist.window, Window::Month, "30 DAYS");
-            ui.selectable_value(&mut self.hist.window, Window::All, "ALL");
+            ui.selectable_value(&mut self.hist.window, Window::Week, "7 DAYS").on_hover_text("About 3½ days either side of now");
+            ui.selectable_value(&mut self.hist.window, Window::Month, "30 DAYS").on_hover_text("About 15 days either side of now");
+            ui.selectable_value(&mut self.hist.window, Window::All, "ALL").on_hover_text("Everything available: up to 92 past and 16 forecast days");
             ui.separator();
             if ui.checkbox(&mut self.s.chart_patterns, "Patterns").on_hover_text("Hatch patterns: diagonal = low, horizontal = normal, vertical = high").changed() {
                 store::save_settings(&self.s).ok();
@@ -800,19 +873,20 @@ impl App {
                 card(ui, &c, false, |ui| {
                     label2(ui, &c, "SUMMARY");
                     if let Some(st) = history::stats(&bars) {
-                        for (k, v) in [
-                            ("Minimum", fmt::pressure(&self.s, st.min)),
-                            ("Maximum", fmt::pressure(&self.s, st.max)),
-                            ("Average", fmt::pressure(&self.s, st.avg)),
-                            ("Total change", fmt::signed(st.change)),
-                            ("Forecast low", fmt::pressure(&self.s, st.fc_low)),
-                            ("Forecast high", fmt::pressure(&self.s, st.fc_high)),
-                            ("Bars", st.count.to_string()),
+                        for (k, v, why) in [
+                            ("Minimum", fmt::pressure(&self.s, st.min), "Lowest pressure in the shown window"),
+                            ("Maximum", fmt::pressure(&self.s, st.max), "Highest pressure in the shown window"),
+                            ("Average", fmt::pressure(&self.s, st.avg), "Average of the shown bars"),
+                            ("Total change", fmt::signed(st.change), "Last bar minus first bar"),
+                            ("Forecast low", fmt::pressure(&self.s, st.fc_low), "Lowest forecast value after now"),
+                            ("Forecast high", fmt::pressure(&self.s, st.fc_high), "Highest forecast value after now"),
+                            ("Bars", st.count.to_string(), "Number of hours or days shown"),
                         ] {
-                            ui.horizontal(|ui| {
+                            let r = ui.horizontal(|ui| {
                                 label2(ui, &c, k);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(v));
                             });
+                            tip(r.response.interact(Sense::hover()), why);
                         }
                     }
                     ui.add_space(6.0);

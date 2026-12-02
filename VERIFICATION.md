@@ -150,5 +150,7 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
   low-pressure banner with forced 1020 hPa threshold (light theme), history
   page with hatch patterns; every UI glyph is present in the bundled fonts.
 - `macos/build-mac.sh` produces a universal (x86_64 + arm64), ad-hoc signed
-  `BaroWeather.app`, zipped in `dist/macos/`.
+  `BaroWeather.app`, packed as a .dmg in `dist/macos/`. Build paths are
+  remapped (`--remap-path-prefix`), so the binary holds no local folder or
+  user names.
 

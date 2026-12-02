@@ -35,7 +35,8 @@ See `VERIFICATION.md` for the build and verification results.
 
 **macOS version:** a native Mac app (Apple Silicon + Intel) now lives in
 `macos/`, sharing the same Rust core. Download
-`dist/macos/BaroWeather-0.4.4-macos-universal.zip`; details in
+`dist/macos/BaroWeather-0.4.4-macos-universal.dmg` (also attached to the
+v0.4.4 release); details in
 [`macos/README.md`](macos/README.md).
 
 ## Highlights
@@ -136,7 +137,7 @@ text scales.
 | `android/` | AndroidManifest, Java UI, resources, JNI bridge, build scripts |
 | `dist/android/` | Built APK |
 | `macos/` | macOS app (Rust + egui) using the same `core/`; build scripts |
-| `dist/macos/` | Universal macOS app (zip) |
+| `dist/macos/` | Universal macOS app (.dmg) |
 | `reports/` | Data-source notes |
 | Root docs | `DESIGN_GUI.md`, `PRESSURE_ALERTS.md`, `FEATURE_BACKLOG.md`, `VERIFICATION.md`, `goals.txt` |
 

@@ -11,10 +11,12 @@ weather-code text, so the Mac and Android apps always reach the same verdict.
 
 ## Download
 
-`dist/macos/BaroWeather-0.4.4-macos-universal.zip` — one app for Apple Silicon
-and Intel Macs (macOS 11 or newer). Unzip and open `BaroWeather.app`. It is
-ad-hoc signed, not notarized: the first time, right-click the app and choose
-**Open**, or run `xattr -dr com.apple.quarantine BaroWeather.app`.
+`dist/macos/BaroWeather-0.4.4-macos-universal.dmg` (also on the v0.4.4 release
+page) — one app for Apple Silicon and Intel Macs (macOS 11 or newer). Open the
+.dmg and drag `BaroWeather` onto `Applications`. It is ad-hoc signed, not
+notarized: the first time, right-click the app and choose **Open** (on macOS 15
+use System Settings › Privacy & Security › Open Anyway), or run
+`xattr -dr com.apple.quarantine /Applications/BaroWeather.app`.
 
 ## What it has
 
@@ -61,7 +63,7 @@ Rust stable with both macOS targets, and Xcode Command Line Tools:
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-./macos/build-mac.sh        # tests (mac + core), universal build, sign, zip → dist/macos/
+./macos/build-mac.sh        # tests (mac + core), universal build, sign, .dmg → dist/macos/
 ./macos/screenshot.sh       # regenerate docs/screenshots/macos-dashboard.png (London sample)
 ```
 

@@ -1,12 +1,16 @@
 #!/bin/zsh
 # Build BaroWeather for macOS: universal (Apple Silicon + Intel) .app, ad-hoc
-# signed, zipped into dist/macos/. Needs Rust with both macOS targets
+# signed, packed as a .dmg into dist/macos/. Needs Rust with both macOS targets
 # (rustup target add aarch64-apple-darwin x86_64-apple-darwin) and Xcode CLT.
 set -euo pipefail
 HERE="${0:A:h}"
 ROOT="${HERE:h}"
 cd "$HERE"
 VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+
+# Keep local folder names (user name, home path) out of the binary.
+CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$CARGO_DIR=/cargo --remap-path-prefix=$ROOT=/src --remap-path-prefix=$HOME=/home"
 
 cargo test --quiet
 (cd "$ROOT/core" && cargo test --quiet)   # the shared core must still pass
@@ -40,8 +44,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --deep --sign - "$APP"
 codesign --verify --strict "$APP"
-ZIP="$OUT/BaroWeather-$VERSION-macos-universal.zip"
-rm -f "$ZIP"
-ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+DMG="$OUT/BaroWeather-$VERSION-macos-universal.dmg"
+find "$OUT" -name "*-macos-universal.zip" -delete; rm -f "$DMG"
+STAGE=$(mktemp -d)
+ditto --norsrc --noextattr "$APP" "$STAGE/BaroWeather.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "BaroWeather $VERSION" -srcfolder "$STAGE" \
+  -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG"
+rm -rf "$STAGE"
+hdiutil verify -quiet "$DMG"
 lipo -info "$APP/Contents/MacOS/BaroWeather"
-ls -la "$ZIP"
+ls -la "$DMG"

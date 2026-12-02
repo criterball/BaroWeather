@@ -1,0 +1,75 @@
+# BaroWeather for macOS
+
+A native macOS version of BaroWeather that lives alongside the Android app in
+this repository. It uses the **same Rust core** (`../core`, unchanged) for the
+pressure warnings, 3 h / 12 h trend rules, hysteresis, unit conversion and WMO
+weather-code text, so the Mac and Android apps always reach the same verdict.
+
+![BaroWeather on macOS](../docs/screenshots/macos-dashboard.png)
+
+*Dashboard with the default sample location (London).*
+
+## Download
+
+`dist/macos/BaroWeather-0.4.4-macos-universal.zip` — one app for Apple Silicon
+and Intel Macs (macOS 11 or newer). Unzip and open `BaroWeather.app`. It is
+ad-hoc signed, not notarized: the first time, right-click the app and choose
+**Open**, or run `xattr -dr com.apple.quarantine BaroWeather.app`.
+
+## What it has
+
+Same data, rules and look as the Android app, arranged like the tablet-landscape
+layout (single column when the window is narrow):
+
+- Red warning banner with icon, title, values, `WHY?` (with the non-medical
+  disclaimer) and a 1-hour acknowledge; green/amber strip when steady.
+- Hero card, pressure card (value + unit toggle, trend chips, 980–1045 hPa gauge
+  with animated needle, 24 h sparkline, six-row table, status line), pressure
+  story and `ADD SYMPTOMS`.
+- 24-hour strip with pressure trend line and expandable details, 7-day list with
+  range bars and expandable rain/pressure/sun rows, details grid.
+- Long-range history: up to 92 past + 16 forecast days, hourly/daily, 7/30/all
+  days, threshold guides, colour-blind hatch patterns, hover tooltip, symptom
+  dots, statistics, `SHARE PNG` / `SHARE CSV` (saved where you choose).
+- Starred favorites page and chip strip, place search, private symptom log.
+- Settings: units, thresholds and trend sensitivity, banner and notifications,
+  100–200 % text size, all seven themes, chart patterns, reduce motion.
+- Data: Open-Meteo first; keyless MET Norway Locationforecast fallback with the
+  identifying User-Agent, `Expires`/`Last-Modified` handling and 30 min Nordic /
+  3 h global minimum intervals; last forecast cached for offline use.
+
+Differences from Android:
+
+- **Notifications** use macOS notifications and run only while the app is open
+  (it refreshes every 30 minutes, notifies once per new warning level and
+  respects the 1-hour acknowledge).
+- **No home-screen widget** (macOS widgets need a separate WidgetKit app).
+- **No device location yet**: choose a place with search (as on Android when
+  location permission is off).
+
+Settings, places, the symptom log and caches are stored only in
+`~/Library/Application Support/BaroWeather`. No account, ads or analytics.
+
+## Build
+
+Rust stable with both macOS targets, and Xcode Command Line Tools:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./macos/build-mac.sh        # tests (mac + core), universal build, sign, zip → dist/macos/
+./macos/screenshot.sh       # regenerate docs/screenshots/macos-dashboard.png (London sample)
+```
+
+Tests: `cd macos && cargo test` (parsing, evaluation through the shared core,
+history bars/CSV); `cargo test -- --ignored` also checks the live services with
+the London sample.
+
+| Path | Purpose |
+| --- | --- |
+| `src/model.rs` | Open-Meteo / MET Norway parsing, evaluation via the core, pressure story |
+| `src/net.rs` | HTTP, provider fallback and caching, history, geocoding |
+| `src/store.rs` | Settings (Android defaults), places, symptom log, caches |
+| `src/app.rs` | Window, dashboard, pages, banner, notifications |
+| `src/draw.rs` | Canvas-drawn icons, gauge, sparkline, range bar |
+| `src/history.rs` | Long-range histogram, statistics, CSV |
+| `src/theme.rs` | The seven Android palettes |

@@ -26,3 +26,8 @@ Desktop.ini
 *.tmp
 *.bak
 *~
+
+# macOS build output (only the zipped app is published).
+macos/target/
+dist/macos/*.app/
+.DS_Store

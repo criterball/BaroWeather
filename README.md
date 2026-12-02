@@ -33,6 +33,11 @@ v0.4.3 keyless MET Norway fallback and v0.4.4 Android 15/16 KB compatibility:
 
 See `VERIFICATION.md` for the build and verification results.
 
+**macOS version:** a native Mac app (Apple Silicon + Intel) now lives in
+`macos/`, sharing the same Rust core. Download
+`dist/macos/BaroWeather-0.4.4-macos-universal.zip`; details in
+[`macos/README.md`](macos/README.md).
+
 ## Highlights
 
 - **Pressure first.** Sea-level pressure, trend, gauge, sparkline and warning
@@ -130,6 +135,8 @@ text scales.
 | `core/` | Rust cross-platform pressure/weather logic and tests |
 | `android/` | AndroidManifest, Java UI, resources, JNI bridge, build scripts |
 | `dist/android/` | Built APK |
+| `macos/` | macOS app (Rust + egui) using the same `core/`; build scripts |
+| `dist/macos/` | Universal macOS app (zip) |
 | `reports/` | Data-source notes |
 | Root docs | `DESIGN_GUI.md`, `PRESSURE_ALERTS.md`, `FEATURE_BACKLOG.md`, `VERIFICATION.md`, `goals.txt` |
 

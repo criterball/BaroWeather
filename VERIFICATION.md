@@ -133,3 +133,22 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 - Quiet notifications remain enabled by default; the banner Ack suppression and
   12 h dedupe are documented in `PRESSURE_ALERTS.md`.
 - All weather/pressure guidance is informational, not medical advice.
+
+## macOS version (0.4.4)
+
+- `macos/` is a separate Rust crate that depends on `core/` unchanged; the
+  Android sources, build scripts and APKs were not modified.
+- `cargo test` in `macos/`: Open-Meteo and MET Norway parsing (6-hourly
+  samples interpolated to hourly, m/s → km/h, symbol → WMO mapping), the
+  dashboard evaluation through the shared `assess` (current, 3 h, 12 h,
+  next-12-h window, low-now case and story wording), history bars (hourly,
+  daily averages, past/forecast split), statistics and CSV. `core/` tests still pass.
+- Live check (`cargo test -- --ignored`, London sample): Open-Meteo forecast,
+  MET Norway fallback (second call served from the policy cache), 92+16-day
+  history and geocoding all succeed.
+- Visual checks from the app's own window capture: dashboard (dark), red
+  low-pressure banner with forced 1020 hPa threshold (light theme), history
+  page with hatch patterns; every UI glyph is present in the bundled fonts.
+- `macos/build-mac.sh` produces a universal (x86_64 + arm64), ad-hoc signed
+  `BaroWeather.app`, zipped in `dist/macos/`.
+

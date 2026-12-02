@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#132C48"/><stop offset="1" stop-color="#071426"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- gauge zones: low (red), normal (green), high (amber) -->
+  <path d="M232 620 A280 280 0 0 1 361 384" fill="none" stroke="#D93025" stroke-width="64" stroke-linecap="round"/>
+  <path d="M402 360 A280 280 0 0 1 690 400" fill="none" stroke="#2E9D6B" stroke-width="64"/>
+  <path d="M730 438 A280 280 0 0 1 792 620" fill="none" stroke="#FFB454" stroke-width="64" stroke-linecap="round"/>
+  <!-- needle -->
+  <path d="M512 620 L380 430" stroke="#F5F8FF" stroke-width="34" stroke-linecap="round"/>
+  <circle cx="512" cy="620" r="44" fill="#F5F8FF"/>
+  <circle cx="512" cy="620" r="18" fill="#071426"/>
+  <!-- cloud -->
+  <g fill="#45D6E6">
+    <circle cx="430" cy="770" r="62"/><circle cx="520" cy="740" r="82"/><circle cx="612" cy="775" r="58"/>
+    <rect x="430" y="770" width="182" height="62"/>
+  </g>
+</svg>

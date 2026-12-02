@@ -1,0 +1,21 @@
+[package]
+name = "baroweather-mac"
+version = "0.4.4"
+edition = "2021"
+publish = false
+description = "BaroWeather for macOS: pressure-first weather app sharing the Rust core with the Android build"
+
+[dependencies]
+# The same pressure rules, units and weather codes as the Android app (unchanged).
+baroweather-core = { path = "../core" }
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+strip = true
+lto = "thin"

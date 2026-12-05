@@ -19,6 +19,7 @@ dist/android/*.apk
 !dist/android/baroweather-0.4.2.apk
 !dist/android/baroweather-0.4.3.apk
 !dist/android/baroweather-0.4.4.apk
+!dist/android/baroweather-0.4.5.apk
 
 # OS/editor noise.
 Thumbs.db

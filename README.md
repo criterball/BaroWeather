@@ -13,7 +13,8 @@ the top of the screen so pressure-sensitive users can take precautions.
 
 Design pass: **complete**. v0.1–v0.3 code and APKs: **complete and verified**.
 v0.4.0 bonus set, v0.4.1 reading/rain refinements, v0.4.2 favorites page,
-v0.4.3 keyless MET Norway fallback and v0.4.4 Android 15/16 KB compatibility:
+v0.4.3 keyless MET Norway fallback, v0.4.4 Android 15/16 KB compatibility and
+v0.4.5 Android 16 start-up fix:
 **complete and verified**.
 
 - v0.2 added the long-range pressure histogram and reading/visibility settings.
@@ -30,6 +31,9 @@ v0.4.3 keyless MET Norway fallback and v0.4.4 Android 15/16 KB compatibility:
   and provider-aware caching.
 - v0.4.4 rebuilds the native core with 16 KB ELF and APK alignment so the app
   loads correctly on Android 15 devices that use 16 KB memory pages.
+- v0.4.5 fixes a crash on opening under Android 16: the background pressure
+  check needs the `ACCESS_NETWORK_STATE` permission there, and scheduling it can
+  no longer stop the app from starting.
 
 See `VERIFICATION.md` for the build and verification results.
 
@@ -163,7 +167,7 @@ $env:ANDROID_NDK_HOME = '<local NDK folder>'
 & '.\android\build-apk.ps1'
 ```
 
-Output: `dist\android\baroweather-0.4.4.apk` (versionCode 7). Earlier signed
+Output: `dist\android\baroweather-0.4.5.apk` (versionCode 8). Earlier signed
 APKs are retained locally for the backup record. The build script verifies
 16 KB `.so` alignment and applies `zipalign -P 16`. The local signing keystore
 `android\debug.jks` is deliberately excluded from the public repository.

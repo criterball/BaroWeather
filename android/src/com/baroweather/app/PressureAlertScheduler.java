@@ -36,6 +36,11 @@ public final class PressureAlertScheduler {
             builder.setPeriodic(INTERVAL_MS);
         }
         scheduler.cancel(JOB_ID);
-        scheduler.schedule(builder.build());
+        try {
+            scheduler.schedule(builder.build());
+        } catch (RuntimeException e) {
+            // Never let background-check scheduling stop the app from opening (e.g. a missing permission on a
+            // newer Android); the warnings still show while the app is open.
+        }
     }
 }

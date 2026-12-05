@@ -116,6 +116,16 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Regression smoke test | Final v0.4.4 installed; `versionName=0.4.4`, `versionCode=7`; `MainActivity` stayed in the foreground with no FATAL EXCEPTION, ANR or `dlopen` error |
 | Not directly verified | The reported configuration was unavailable for a direct install; the fix is verified by ELF/APK alignment checks and local regression checks |
 
+## v0.4.5 Android 16 start-up fix
+
+| Check | Result |
+| --- | --- |
+| Reported issue | App did not work on a Lenovo Idea Tab Pro (TB373FU, Android 16, 4 KB pages) |
+| Root cause | Logcat: `SecurityException: android.permission.ACCESS_NETWORK_STATE required for jobs with a connectivity constraint` thrown by `PressureAlertScheduler.sync()` from `MainActivity.onCreate`, so the app closed at once on every launch |
+| Fix | `ACCESS_NETWORK_STATE` added to the manifest; `JobScheduler.schedule()` wrapped so a refusal can never stop the app opening |
+| Device test | v0.4.5 (versionCode 8) installed over v0.4.3 on the TB373FU; process stays running, no FATAL EXCEPTION; `dumpsys jobscheduler` lists job 7301 `PressureAlertJobService` |
+| APK | `dist\android\baroweather-0.4.5.apk`, SHA-256 `7d45a031059628dd04e240711d19bc55f2e3d182e5d33f82acb7bb95263d4041`, same signing key as earlier releases |
+
 ## Publication checks
 
 | Check | Result |

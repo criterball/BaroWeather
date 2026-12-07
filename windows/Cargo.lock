@@ -437,7 +437,7 @@ version = "0.1.0"
 
 [[package]]
 name = "baroweather-win"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "baroweather-core",
  "chrono",

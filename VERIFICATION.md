@@ -182,3 +182,11 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Visual | Dashboard UV card (level, advice, peak, UV 3+ window, hourly bars) and UV history (daily peaks, WHO colours, 3/6/8/11 guides, forecast faded) checked from the app's own window capture with live data |
 | Windows | Same source change; built and tested by GitHub Actions |
 
+### Desktop 0.4.7 place date and time
+
+| Check | Result |
+| --- | --- |
+| Data | Open-Meteo `utc_offset_seconds` (the place's offset); MET Norway fallback uses the computer's offset |
+| Test | `place_time_uses_the_place_offset` (UTC+0, UTC+1 rolling into the next day, UTC-5, UTC label) |
+| Visual | London and New York checked against UTC: each shows its own local date and time; the line updates every minute |
+

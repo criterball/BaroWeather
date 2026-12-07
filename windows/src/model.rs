@@ -69,6 +69,9 @@ pub struct WeatherData {
     pub longitude: f64,
     pub elevation: f64,
     pub timezone: String,
+    /// Seconds east of UTC at the place (Open-Meteo `utc_offset_seconds`; the
+    /// computer's own offset for MET Norway, which reports UTC only).
+    pub utc_offset: Option<i32>,
     /// "open-meteo" or "met-no".
     pub provider: String,
     /// Served from cache (offline or MET Norway policy cache).
@@ -103,6 +106,7 @@ pub fn parse_open_meteo(raw: &str) -> Result<WeatherData, String> {
         longitude: num(root.get("longitude")),
         elevation: num(root.get("elevation")),
         timezone: text(root.get("timezone")),
+        utc_offset: root.get("utc_offset_seconds").and_then(Value::as_i64).map(|v| v as i32),
         provider: "open-meteo".into(),
         current: Current {
             time: text(c.get("time")),
@@ -299,6 +303,7 @@ pub fn parse_met_no(raw: &str) -> Result<WeatherData, String> {
     let mut d = WeatherData {
         provider: "met-no".into(),
         timezone: iana_local(),
+        utc_offset: Some(Local::now().offset().local_minus_utc()),
         elevation: num(root.pointer("/geometry/coordinates/2")),
         latitude: num(root.pointer("/geometry/coordinates/1")),
         longitude: num(root.pointer("/geometry/coordinates/0")),

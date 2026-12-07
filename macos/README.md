@@ -11,7 +11,7 @@ weather-code text, so the Mac and Android apps always reach the same verdict.
 
 ## Download
 
-`dist/macos/BaroWeather-0.4.6-macos-universal.dmg` (also on the v0.4.6 release
+`dist/macos/BaroWeather-0.4.7-macos-universal.dmg` (also on the v0.4.7 release
 page) — one app for Apple Silicon and Intel Macs (macOS 11 or newer). Open the
 .dmg and drag `BaroWeather` onto `Applications`. It is ad-hoc signed, not
 notarized: the first time, right-click the app and choose **Open** (on macOS 15
@@ -30,6 +30,8 @@ layout (single column when the window is narrow):
   story and `ADD SYMPTOMS`.
 - 24-hour strip with pressure trend line and expandable details, 7-day list with
   range bars and expandable rain/pressure/sun rows, details grid.
+- Full date and time at the place under its name (the place's own time zone,
+  e.g. "Monday 7 December 2026 · 13:42"); hover it to compare with this computer.
 - UV index card (desktop only) under the pressure card: UV now with its WHO
   level and advice, today's peak and when it happens, the hours with UV 3+, and
   today's hourly UV as coloured bars. Click it for the UV history.

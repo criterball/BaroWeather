@@ -528,6 +528,20 @@ impl App {
                     chip(ui, &c, "OFFLINE DATA", c.warm);
                 }
             });
+            // Full date and time at the place, kept current to the minute.
+            let now = chrono::Utc::now();
+            let mine = chrono::Local::now().offset().local_minus_utc();
+            let zone = match d.utc_offset {
+                Some(o) if !d.timezone.is_empty() => format!("{} ({})", d.timezone, fmt::utc_label(o)),
+                Some(o) => fmt::utc_label(o),
+                None => "this computer's time zone".into(),
+            };
+            let mut why = format!("Date and time now at this place: {zone}.");
+            if d.utc_offset.is_some_and(|o| o != mine) {
+                why.push_str(&format!(" On this computer it is {}.", fmt::place_time(now, None)));
+            }
+            tip(ui.label(RichText::new(fmt::place_time(now, d.utc_offset)).size(12.5).color(c.text2)), &why);
+            ui.ctx().request_repaint_after(Duration::from_secs(60 - (now.timestamp() % 60) as u64));
             let updated = if shot {
                 "Sample location".to_string()
             } else {

@@ -122,6 +122,40 @@ pub fn dew_point(t: f64, rh: f64) -> f64 {
     b * g / (a - g)
 }
 
+/// Full date and time at a place, e.g. "Monday 7 December 2026 · 13:42".
+/// `offset` is seconds east of UTC; None uses the computer's time zone.
+pub fn place_time(utc: chrono::DateTime<chrono::Utc>, offset: Option<i32>) -> String {
+    const F: &str = "%A %-d %B %Y · %H:%M";
+    match offset.and_then(chrono::FixedOffset::east_opt) {
+        Some(o) => utc.with_timezone(&o).format(F).to_string(),
+        None => utc.with_timezone(&chrono::Local).format(F).to_string(),
+    }
+}
+
+/// "UTC+10:30" style label for an offset in seconds.
+pub fn utc_label(offset: i32) -> String {
+    let sign = if offset < 0 { '-' } else { '+' };
+    let m = offset.abs() / 60;
+    if m % 60 == 0 { format!("UTC{sign}{}", m / 60) } else { format!("UTC{sign}{}:{:02}", m / 60, m % 60) }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn place_time_uses_the_place_offset() {
+        let t = chrono::Utc.with_ymd_and_hms(2026, 12, 7, 23, 30, 0).unwrap();
+        assert_eq!(place_time(t, Some(0)), "Monday 7 December 2026 · 23:30");
+        assert_eq!(place_time(t, Some(3600)), "Tuesday 8 December 2026 · 00:30");
+        assert_eq!(place_time(t, Some(-5 * 3600)), "Monday 7 December 2026 · 18:30");
+        assert_eq!(utc_label(0), "UTC+0");
+        assert_eq!(utc_label(-5 * 3600), "UTC-5");
+        assert_eq!(utc_label(5 * 3600 + 1800), "UTC+5:30");
+    }
+}
+
 pub fn short_dt(t: &NaiveDateTime) -> String {
     t.format("%a %d %b %H:%M").to_string()
 }

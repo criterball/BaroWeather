@@ -2,7 +2,7 @@
 # core), release build, then a zip with BaroWeather.exe and a short read-me.
 # - Every push that touches windows/ or core/: the zip is kept as a run artifact.
 # - Run it by hand (Actions > Windows build > Run workflow) with a release tag,
-#   e.g. v0.4.6, to attach the zip to that release.
+#   e.g. v0.4.7, to attach the zip to that release.
 name: Windows build
 
 on:

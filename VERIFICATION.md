@@ -120,10 +120,10 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 
 | Check | Result |
 | --- | --- |
-| Reported issue | App did not work on a Lenovo Idea Tab Pro (TB373FU, Android 16, 4 KB pages) |
+| Reported issue | App did not work on an Android 16 tablet (4 KB pages) |
 | Root cause | Logcat: `SecurityException: android.permission.ACCESS_NETWORK_STATE required for jobs with a connectivity constraint` thrown by `PressureAlertScheduler.sync()` from `MainActivity.onCreate`, so the app closed at once on every launch |
 | Fix | `ACCESS_NETWORK_STATE` added to the manifest; `JobScheduler.schedule()` wrapped so a refusal can never stop the app opening |
-| Device test | v0.4.5 (versionCode 8) installed over v0.4.3 on the TB373FU; process stays running, no FATAL EXCEPTION; `dumpsys jobscheduler` lists job 7301 `PressureAlertJobService` |
+| Device test | v0.4.5 (versionCode 8) installed over v0.4.3 on that tablet; process stays running, no FATAL EXCEPTION; `dumpsys jobscheduler` lists job 7301 `PressureAlertJobService` |
 | APK | `dist\android\baroweather-0.4.5.apk`, SHA-256 `7d45a031059628dd04e240711d19bc55f2e3d182e5d33f82acb7bb95263d4041`, same signing key as earlier releases |
 
 ## Publication checks
@@ -164,3 +164,11 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
   remapped (`--remap-path-prefix`), so the binary holds no local folder or
   user names.
 
+
+### macOS 0.4.5 day/date fix
+
+| Check | Result |
+| --- | --- |
+| Issue | The forecast is requested with `past_days=1`, so the first daily entry is yesterday. The Mac app labelled it "Today", so every 7-day row was one day behind, the last forecast day was cut off, and the headline H / L, sunrise/sunset and "Rain today" showed yesterday's values |
+| Fix | Today is found by the date of the current reading (as Android's `findDay`); the 7-day list starts there and shows seven days; the range-bar scale uses only the shown days |
+| Test | `today_skips_the_past_day` (yesterday + today + tomorrow sample); live London check: rows and H / L match Open-Meteo's daily values for each date |

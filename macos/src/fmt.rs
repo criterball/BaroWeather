@@ -63,8 +63,8 @@ pub fn hhmm(iso: &str) -> String {
     iso.get(11..16).unwrap_or("").to_owned()
 }
 
-pub fn day_name(date: &str, index: usize) -> String {
-    if index == 0 {
+pub fn day_name(date: &str, is_today: bool) -> String {
+    if is_today {
         return "Today".into();
     }
     NaiveDate::parse_from_str(date.get(..10).unwrap_or(""), "%Y-%m-%d")

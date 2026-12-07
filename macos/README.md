@@ -11,7 +11,7 @@ weather-code text, so the Mac and Android apps always reach the same verdict.
 
 ## Download
 
-`dist/macos/BaroWeather-0.4.4-macos-universal.dmg` (also on the v0.4.4 release
+`dist/macos/BaroWeather-0.4.5-macos-universal.dmg` (also on the v0.4.5 release
 page) — one app for Apple Silicon and Intel Macs (macOS 11 or newer). Open the
 .dmg and drag `BaroWeather` onto `Applications`. It is ad-hoc signed, not
 notarized: the first time, right-click the app and choose **Open** (on macOS 15

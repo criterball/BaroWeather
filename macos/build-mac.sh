@@ -10,7 +10,8 @@ VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 
 # Keep local folder names (user name, home path) out of the binary.
 CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$CARGO_DIR=/cargo --remap-path-prefix=$ROOT=/src --remap-path-prefix=$HOME=/home"
+# rustc uses the LAST matching prefix, so the most specific comes last.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$CARGO_DIR=/cargo --remap-path-prefix=$ROOT=/src"
 
 cargo test --quiet
 (cd "$ROOT/core" && cargo test --quiet)   # the shared core must still pass

@@ -39,8 +39,8 @@ See `VERIFICATION.md` for the build and verification results.
 
 **macOS version:** a native Mac app (Apple Silicon + Intel) now lives in
 `macos/`, sharing the same Rust core. Download
-`dist/macos/BaroWeather-0.4.4-macos-universal.dmg` (also attached to the
-v0.4.4 release); details in
+`dist/macos/BaroWeather-0.4.5-macos-universal.dmg` (also attached to the
+v0.4.5 release); details in
 [`macos/README.md`](macos/README.md).
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,

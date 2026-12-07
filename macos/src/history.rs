@@ -1,4 +1,4 @@
-//! Long-range pressure histogram (PressureHistogramView / PressureChartActivity).
+//! Long-range pressure and UV histogram (PressureHistogramView / PressureChartActivity).
 
 use crate::fmt;
 use crate::model::Series;
@@ -14,14 +14,29 @@ pub enum Window {
     All,
 }
 
+/// What the history chart shows.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Metric {
+    Pressure,
+    Uv,
+}
+
 pub struct HistState {
     pub hourly: bool,
     pub window: Window,
+    pub metric: Metric,
 }
 
 impl Default for HistState {
     fn default() -> Self {
-        HistState { hourly: false, window: Window::Week }
+        HistState { hourly: false, window: Window::Week, metric: Metric::Pressure }
+    }
+}
+
+fn values<'a>(s: &'a Series, m: Metric) -> &'a [f64] {
+    match m {
+        Metric::Pressure => &s.hpa,
+        Metric::Uv => &s.uv,
     }
 }
 
@@ -50,19 +65,20 @@ pub fn bars(s: &Series, st: &HistState) -> Vec<Bar> {
         Some(h) => (*t - now).num_minutes().abs() as f64 <= h * 24.0 * 60.0,
         None => true,
     };
+    let vals = values(s, st.metric);
     if st.hourly {
         return s
             .times
             .iter()
-            .zip(&s.hpa)
+            .zip(vals)
             .enumerate()
-            .filter(|(_, (t, _))| in_window(t))
+            .filter(|(_, (t, v))| in_window(t) && !v.is_nan())
             .map(|(i, (t, v))| Bar { label: fmt::short_dt(t), start: *t, value: *v, min: *v, max: *v, forecast: i > s.now_index })
             .collect();
     }
     let mut out: Vec<(Bar, f64, usize)> = Vec::new();
-    for (i, (t, v)) in s.times.iter().zip(&s.hpa).enumerate() {
-        if !in_window(t) {
+    for (i, (t, v)) in s.times.iter().zip(vals).enumerate() {
+        if !in_window(t) || v.is_nan() {
             continue;
         }
         let date = t.date();
@@ -78,7 +94,16 @@ pub fn bars(s: &Series, st: &HistState) -> Vec<Bar> {
             _ => out.push((Bar { label: date.format("%a %d %b").to_string(), start: date.and_hms_opt(0, 0, 0).unwrap(), value: *v, min: *v, max: *v, forecast: i > s.now_index }, *v, 1)),
         }
     }
-    out.into_iter().map(|(b, _, _)| b).collect()
+    // UV: a day's bar is its peak (the average over day and night means little).
+    let peak = st.metric == Metric::Uv;
+    out.into_iter()
+        .map(|(mut b, _, _)| {
+            if peak {
+                b.value = b.max;
+            }
+            b
+        })
+        .collect()
 }
 
 pub struct Stats {
@@ -140,7 +165,10 @@ fn hatch(p: &egui::Painter, r: Rect, kind: u8, col: Color32) {
 }
 
 /// Draw the histogram; returns the chart rect (for PNG export).
-pub fn chart(ui: &mut egui::Ui, b: &[Bar], s: &Settings, symptoms: &[Symptom], c: &Palette, size: egui::Vec2) -> Rect {
+pub fn chart(ui: &mut egui::Ui, b: &[Bar], metric: Metric, s: &Settings, symptoms: &[Symptom], c: &Palette, size: egui::Vec2) -> Rect {
+    if metric == Metric::Uv {
+        return uv_chart(ui, b, c, size);
+    }
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 10.0_f32, c.surface);
@@ -233,6 +261,78 @@ pub fn chart(ui: &mut egui::Ui, b: &[Bar], s: &Settings, symptoms: &[Symptom], c
     rect
 }
 
+/// UV index bars, coloured by WHO level, with the level boundaries as guides.
+fn uv_chart(ui: &mut egui::Ui, b: &[Bar], c: &Palette, size: egui::Vec2) -> Rect {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 10.0_f32, c.surface);
+    if b.is_empty() {
+        p.text(rect.center(), Align2::CENTER_CENTER, "No UV data for this place", FontId::proportional(14.0), c.text2);
+        return rect;
+    }
+    let plot = Rect::from_min_max(rect.min + vec2(44.0, 42.0), rect.max - vec2(92.0, 34.0));
+    let hi = b.iter().map(|x| x.max).fold(8.0_f64, f64::max).ceil() + 1.0;
+    let y = |v: f64| plot.bottom() - (v / hi) as f32 * plot.height();
+    p.text(rect.min + vec2(12.0, 12.0), Align2::LEFT_TOP, "UV index", FontId::proportional(12.0), c.text2);
+    let step = if hi > 12.0 { 3 } else { 2 };
+    for v in (0..=hi as i32).step_by(step) {
+        let yy = y(v as f64);
+        p.line_segment([pos2(plot.left(), yy), pos2(plot.right(), yy)], Stroke::new(0.5_f32, c.divider));
+        p.text(pos2(plot.left() - 6.0, yy), Align2::RIGHT_CENTER, v.to_string(), FontId::proportional(11.0), c.text2);
+    }
+    let n = b.len();
+    let slot = plot.width() / n as f32;
+    let bw = (slot * 0.78).max(1.0);
+    let mut now_x = None;
+    for (i, bar) in b.iter().enumerate() {
+        let x = plot.left() + slot * i as f32 + (slot - bw) / 2.0;
+        let col = crate::draw::uv_color(bar.value);
+        if bar.value > 0.0 {
+            let r = Rect::from_min_max(pos2(x, y(bar.value).min(plot.bottom() - 1.5)), pos2(x + bw, plot.bottom()));
+            p.rect_filled(r, 1.5_f32, if bar.forecast { col.gamma_multiply(0.45) } else { col });
+            if bar.forecast {
+                p.rect_stroke(r, 1.5_f32, Stroke::new(1.0_f32, col), egui::StrokeKind::Inside);
+            }
+        }
+        if bar.forecast && now_x.is_none() {
+            now_x = Some(x - (slot - bw) / 2.0);
+        }
+    }
+    if let Some(x) = now_x {
+        p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.5_f32, c.text));
+        p.text(pos2(x + 4.0, plot.top() - 4.0), Align2::LEFT_BOTTOM, "now ➡ forecast", FontId::proportional(11.0), c.text2);
+    }
+    for (t, name) in [(3.0, "MODERATE"), (6.0, "HIGH"), (8.0, "VERY HIGH"), (11.0, "EXTREME")] {
+        if t > hi {
+            continue;
+        }
+        let yy = y(t);
+        let col = crate::draw::uv_color(t);
+        p.extend(Shape::dashed_line(&[pos2(plot.left(), yy), pos2(plot.right(), yy)], Stroke::new(1.0_f32, col), 6.0, 4.0));
+        p.text(pos2(plot.right() + 6.0, yy), Align2::LEFT_CENTER, name, FontId::proportional(10.5), col);
+    }
+    let every = (n / 6).max(1);
+    for i in (0..n).step_by(every) {
+        let x = plot.left() + slot * (i as f32 + 0.5);
+        let t = if b[i].start.format("%H:%M").to_string() == "00:00" { b[i].start.format("%d %b").to_string() } else { b[i].start.format("%d %b %H:%M").to_string() };
+        p.text(pos2(x, plot.bottom() + 6.0), Align2::CENTER_TOP, t, FontId::proportional(11.0), c.text2);
+    }
+    if let Some(pos) = resp.hover_pos().filter(|p| plot.contains(*p)) {
+        let i = (((pos.x - plot.left()) / slot) as usize).min(n - 1);
+        let bar = &b[i];
+        let x = plot.left() + slot * (i as f32 + 0.5);
+        p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0_f32, c.text2));
+        let mut text = if bar.min != bar.max {
+            format!("{}\npeak UV {:.1} ({})", bar.label, bar.value, fmt::uv_text(bar.value))
+        } else {
+            format!("{}\nUV {:.1} ({})", bar.label, bar.value, fmt::uv_text(bar.value))
+        };
+        text.push_str(if bar.forecast { "\nforecast" } else { "\npast" });
+        tooltip(&p, pos2(x, plot.top() + 8.0), &text, c, rect);
+    }
+    rect
+}
+
 fn tooltip(p: &egui::Painter, at: Pos2, text: &str, c: &Palette, bounds: Rect) {
     let g = p.layout_no_wrap(text.to_owned(), FontId::proportional(12.0), c.text);
     let size = g.size() + vec2(16.0, 12.0);
@@ -244,6 +344,17 @@ fn tooltip(p: &egui::Painter, at: Pos2, text: &str, c: &Palette, bounds: Rect) {
     p.rect_filled(r, 6.0_f32, c.surface_raised);
     p.rect_stroke(r, 6.0_f32, Stroke::new(1.0_f32, c.divider), egui::StrokeKind::Inside);
     p.galley(r.min + vec2(8.0, 6.0), g, c.text);
+}
+
+/// CSV of the full UV series.
+pub fn uv_csv(s: &Series) -> String {
+    let mut out = String::from("time_local,uv_index,kind\n");
+    for (i, (t, v)) in s.times.iter().zip(&s.uv).enumerate() {
+        if !v.is_nan() {
+            out.push_str(&format!("{},{:.1},{}\n", t.format("%Y-%m-%d %H:%M"), v, if i > s.now_index { "forecast" } else { "past" }));
+        }
+    }
+    out
 }
 
 /// CSV of the full series plus symptom annotations (as on Android).
@@ -270,16 +381,29 @@ mod tests {
         let t0 = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
         let times: Vec<NaiveDateTime> = (0..72).map(|h| t0 + chrono::Duration::hours(h)).collect();
         let hpa: Vec<f64> = (0..72).map(|h| 1000.0 + h as f64 * 0.5).collect();
-        Series { times, hpa, now_index: 30 }
+        let uv: Vec<f64> = (0..72).map(|h| { let x = (h % 24) as f64; if (8.0..=16.0).contains(&x) { 8.0 - (x - 12.0).abs() * 2.0 } else { 0.0 } }).collect();
+        Series { times, hpa, uv, now_index: 30 }
+    }
+
+    #[test]
+    fn uv_daily_bars_show_the_peak() {
+        let s = series();
+        let d = bars(&s, &HistState { hourly: false, window: Window::All, metric: Metric::Uv });
+        assert_eq!(d.len(), 3);
+        assert_eq!((d[0].value, d[0].min, d[0].max), (8.0, 0.0, 8.0));
+        let h = bars(&s, &HistState { hourly: true, window: Window::All, metric: Metric::Uv });
+        assert_eq!(h.len(), 72);
+        assert_eq!(h[12].value, 8.0);
+        assert_eq!(uv_csv(&s).lines().count(), 73);
     }
 
     #[test]
     fn hourly_and_daily_bars_and_stats() {
         let s = series();
-        let h = bars(&s, &HistState { hourly: true, window: Window::All });
+        let h = bars(&s, &HistState { hourly: true, window: Window::All, metric: Metric::Pressure });
         assert_eq!(h.len(), 72);
         assert!(!h[30].forecast && h[31].forecast);
-        let d = bars(&s, &HistState { hourly: false, window: Window::All });
+        let d = bars(&s, &HistState { hourly: false, window: Window::All, metric: Metric::Pressure });
         assert_eq!(d.len(), 3);
         assert_eq!((d[0].min, d[0].max), (1000.0, 1011.5));
         assert!((d[0].value - 1005.75).abs() < 1e-9);

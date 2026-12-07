@@ -101,6 +101,18 @@ pub fn uv_text(uv: f64) -> &'static str {
     }
 }
 
+/// WHO sun-protection advice for a UV index value.
+pub fn uv_advice(uv: f64) -> &'static str {
+    match uv {
+        u if u.is_nan() => "",
+        u if u < 3.0 => "No protection needed.",
+        u if u < 6.0 => "Seek shade around midday; shirt, sunscreen and hat.",
+        u if u < 8.0 => "Protection essential: shade, shirt, SPF 30+, hat, sunglasses.",
+        u if u < 11.0 => "Extra protection: avoid the midday sun.",
+        _ => "Avoid being outside around midday.",
+    }
+}
+
 pub fn dew_point(t: f64, rh: f64) -> f64 {
     if na(t) || na(rh) || rh <= 0.0 {
         return f64::NAN;

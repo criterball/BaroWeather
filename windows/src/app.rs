@@ -3,7 +3,7 @@
 
 use crate::draw;
 use crate::fmt;
-use crate::history::{self, HistState, Window};
+use crate::history::{self, HistState, Metric, Window};
 use crate::model::{self, Evaluation, Series, WeatherData};
 use crate::net;
 use crate::store::{self, Place, Settings, Symptom, SYMPTOM_TAGS};
@@ -356,8 +356,8 @@ impl App {
                 if ui.selectable_label(self.page == Page::Symptoms, "Symptoms").on_hover_text("Private symptom log, saved with the pressure at the time").clicked() {
                     self.page = Page::Symptoms;
                 }
-                if ui.selectable_label(self.page == Page::History, "History").on_hover_text("Long-range pressure chart").clicked() {
-                    self.open_history();
+                if ui.selectable_label(self.page == Page::History, "History").on_hover_text("Long-range pressure and UV charts").clicked() {
+                    self.open_history(self.hist.metric);
                 }
                 if ui.selectable_label(self.page == Page::Favorites, "★ Favorites").on_hover_text("Starred places — also shown as chips under the toolbar").clicked() {
                     self.page = Page::Favorites;
@@ -369,7 +369,8 @@ impl App {
         });
     }
 
-    fn open_history(&mut self) {
+    fn open_history(&mut self, metric: Metric) {
+        self.hist.metric = metric;
         self.page = Page::History;
         if self.series.as_ref().is_none_or(|(p, _)| !p.same_spot(&self.s.place)) {
             self.load_series();
@@ -487,6 +488,7 @@ impl App {
                     egui::ScrollArea::vertical().id_salt("left").show(ui, |ui| {
                         self.hero(ui);
                         self.pressure_card(ui);
+                        self.uv_card(ui);
                         self.story_card(ui);
                     });
                 });
@@ -504,6 +506,7 @@ impl App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.hero(ui);
                 self.pressure_card(ui);
+                self.uv_card(ui);
                 self.story_card(ui);
                 self.hourly(ui);
                 self.daily(ui);
@@ -652,7 +655,64 @@ impl App {
             self.save();
         }
         if open_hist {
-            self.open_history();
+            self.open_history(Metric::Pressure);
+        }
+    }
+
+    /// UV index now, today's peak and an hourly strip; click for the UV history.
+    fn uv_card(&mut self, ui: &mut egui::Ui) {
+        let c = self.pal;
+        let Some(d) = &self.data else { return };
+        let ni = model::now_index(d);
+        let now_uv = d.hours.get(ni).map(|h| h.uv_index).unwrap_or(f64::NAN);
+        let date = d.current.time.get(..10).unwrap_or("").to_owned();
+        let today: Vec<(usize, &model::Hour)> = d.hours.iter().enumerate().filter(|(_, h)| h.time.starts_with(&date)).collect();
+        let vals: Vec<f64> = today.iter().map(|(_, h)| h.uv_index).collect();
+        let now_pos = today.iter().position(|(i, _)| *i == ni);
+        let peak = today.iter().filter(|(_, h)| !h.uv_index.is_nan()).max_by(|a, b| a.1.uv_index.total_cmp(&b.1.uv_index)).map(|(_, h)| (h.uv_index, fmt::hhmm(&h.time)));
+        let protect: Vec<&str> = today.iter().filter(|(_, h)| h.uv_index >= 3.0).map(|(_, h)| h.time.get(11..16).unwrap_or("")).collect();
+        let mut open = false;
+        card(ui, &c, false, |ui| {
+            label2(ui, &c, "UV INDEX");
+            if now_uv.is_nan() && vals.iter().all(|v| v.is_nan()) {
+                label2(ui, &c, "No UV data from this weather source.");
+                return;
+            }
+            ui.horizontal(|ui| {
+                let big = if now_uv.is_nan() { "—".to_string() } else { format!("{:.0}", now_uv) };
+                let r = ui.add(egui::Label::new(RichText::new(big).size(34.0).strong()).sense(Sense::click()));
+                if r.on_hover_text("UV index now (forecast for this hour). Click for the UV history: hourly or daily peaks over 7 days, 30 days or everything.").clicked() {
+                    open = true;
+                }
+                if !now_uv.is_nan() {
+                    let lvl = ui.add(egui::Label::new(RichText::new(fmt::uv_text(now_uv)).size(16.0).strong().color(draw::uv_color(now_uv))).sense(Sense::click()));
+                    if lvl.on_hover_text("WHO UV level: Low 0–2, Moderate 3–5, High 6–7, Very high 8–10, Extreme 11+").clicked() {
+                        open = true;
+                    }
+                }
+            });
+            if !now_uv.is_nan() {
+                tip(ui.label(RichText::new(fmt::uv_advice(now_uv)).size(12.5).color(c.text2)), "WHO sun-protection advice for the UV level now");
+            }
+            ui.horizontal(|ui| {
+                if let Some((p, at)) = &peak {
+                    tip(chip(ui, &c, &format!("Peak today {:.0} at {at}", p), draw::uv_color(*p)), "Highest UV index forecast for today and when it happens");
+                }
+                let window = match (protect.first(), protect.last()) {
+                    (Some(a), Some(b)) => format!("UV 3+ {a}–{b}"),
+                    _ => "No UV 3+ today".into(),
+                };
+                tip(chip(ui, &c, &window, c.divider), "Hours today when the UV index is 3 or more: sun protection recommended");
+            });
+            ui.add_space(4.0);
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
+            draw::uv_bars(ui.painter(), r, &vals, now_pos, &c);
+            if resp.on_hover_text("Today's UV index hour by hour (colours: WHO levels; the thin line marks now). Click for the UV history.").clicked() {
+                open = true;
+            }
+        });
+        if open {
+            self.open_history(Metric::Uv);
         }
     }
 
@@ -842,7 +902,9 @@ impl App {
 
     fn history_page(&mut self, ui: &mut egui::Ui) {
         let c = self.pal;
-        ui.heading(format!("Pressure history — {}", self.s.place.label()));
+        let metric = self.hist.metric;
+        let what = if metric == Metric::Uv { "UV index" } else { "Pressure" };
+        ui.heading(format!("{what} history — {}", self.s.place.label()));
         let Some((_, series)) = &self.series else {
             ui.add_space(20.0);
             ui.horizontal(|ui| {
@@ -855,18 +917,22 @@ impl App {
         let mut export_csv = false;
         let mut export_png = false;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.hist.hourly, false, "Daily").on_hover_text("One bar per day: the daily average (hover a bar for its min and max)");
+            ui.selectable_value(&mut self.hist.metric, Metric::Pressure, "Pressure").on_hover_text("Sea-level pressure history");
+            ui.selectable_value(&mut self.hist.metric, Metric::Uv, "UV").on_hover_text("UV index history, coloured by WHO level");
+            ui.separator();
+            let daily_tip = if metric == Metric::Uv { "One bar per day: the day's peak UV" } else { "One bar per day: the daily average (hover a bar for its min and max)" };
+            ui.selectable_value(&mut self.hist.hourly, false, "Daily").on_hover_text(daily_tip);
             ui.selectable_value(&mut self.hist.hourly, true, "Hourly").on_hover_text("One bar per hour");
             ui.separator();
             ui.selectable_value(&mut self.hist.window, Window::Week, "7 DAYS").on_hover_text("About 3½ days either side of now");
             ui.selectable_value(&mut self.hist.window, Window::Month, "30 DAYS").on_hover_text("About 15 days either side of now");
             ui.selectable_value(&mut self.hist.window, Window::All, "ALL").on_hover_text("Everything available: up to 92 past and 16 forecast days");
             ui.separator();
-            if ui.checkbox(&mut self.s.chart_patterns, "Patterns").on_hover_text("Hatch patterns: diagonal = low, horizontal = normal, vertical = high").changed() {
+            if metric == Metric::Pressure && ui.checkbox(&mut self.s.chart_patterns, "Patterns").on_hover_text("Hatch patterns: diagonal = low, horizontal = normal, vertical = high").changed() {
                 store::save_settings(&self.s).ok();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                export_csv = ui.button("SHARE CSV").on_hover_text("Save the full series and symptom notes as CSV").clicked();
+                export_csv = ui.button("SHARE CSV").on_hover_text(if metric == Metric::Uv { "Save the full UV series as CSV" } else { "Save the full series and symptom notes as CSV" }).clicked();
                 export_png = ui.button("SHARE PNG").on_hover_text("Save the visible chart as a picture").clicked();
             });
         });
@@ -878,7 +944,28 @@ impl App {
             ui.allocate_ui_with_layout(vec2(stats_w, h), Layout::top_down(Align::Min), |ui| {
                 card(ui, &c, false, |ui| {
                     label2(ui, &c, "SUMMARY");
-                    if let Some(st) = history::stats(&bars) {
+                    if metric == Metric::Uv {
+                        if let Some(st) = history::stats(&bars) {
+                            let uv = |v: f64| if v.is_nan() { "—".to_string() } else { format!("{v:.1} {}", fmt::uv_text(v)) };
+                            let high_days = bars.iter().filter(|b| b.max >= 6.0).count();
+                            for (k, v, why) in [
+                                ("Highest", uv(st.max), "Highest UV index in the shown window"),
+                                (if self.hist.hourly { "Average" } else { "Average peak" }, format!("{:.1}", st.avg), "Average of the shown bars (daily: of the daily peaks)"),
+                                ("Forecast peak", uv(st.fc_high), "Highest forecast UV after now"),
+                                (if self.hist.hourly { "Hours 6+" } else { "Days 6+" }, high_days.to_string(), "Bars reaching High (6) or more"),
+                                ("Bars", st.count.to_string(), "Number of hours or days shown"),
+                            ] {
+                                let r = ui.horizontal(|ui| {
+                                    label2(ui, &c, k);
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(v));
+                                });
+                                tip(r.response.interact(Sense::hover()), why);
+                            }
+                        }
+                        ui.add_space(6.0);
+                        label2(ui, &c, "Green: low · yellow: moderate · orange: high · red: very high · violet: extreme · faded: forecast.");
+                        label2(ui, &c, "UV forecast for clear and cloudy skies from the weather model; not medical advice.");
+                    } else if let Some(st) = history::stats(&bars) {
                         for (k, v, why) in [
                             ("Minimum", fmt::pressure(&self.s, st.min), "Lowest pressure in the shown window"),
                             ("Maximum", fmt::pressure(&self.s, st.max), "Highest pressure in the shown window"),
@@ -895,20 +982,23 @@ impl App {
                             tip(r.response.interact(Sense::hover()), why);
                         }
                     }
-                    ui.add_space(6.0);
-                    label2(ui, &c, "Red: below the low threshold · amber: above the high threshold · faded: forecast · dots: symptom notes.");
-                    label2(ui, &c, "Weather-model output, not medical advice.");
+                    if metric == Metric::Pressure {
+                        ui.add_space(6.0);
+                        label2(ui, &c, "Red: below the low threshold · amber: above the high threshold · faded: forecast · dots: symptom notes.");
+                        label2(ui, &c, "Weather-model output, not medical advice.");
+                    }
                 });
             });
             ui.add_space(10.0);
             let size = vec2(ui.available_width(), h);
-            chart_rect = Some(history::chart(ui, &bars, &self.s, &self.symptoms, &c, size));
+            chart_rect = Some(history::chart(ui, &bars, metric, &self.s, &self.symptoms, &c, size));
         });
         self.chart_rect = chart_rect;
         if export_csv {
-            let name = format!("baroweather-{}-pressure.csv", self.s.place.name.to_lowercase().replace(' ', "-"));
+            let kind = if metric == Metric::Uv { "uv" } else { "pressure" };
+            let name = format!("baroweather-{}-{kind}.csv", self.s.place.name.to_lowercase().replace(' ', "-"));
             if let Some(path) = rfd::FileDialog::new().set_file_name(&name).add_filter("CSV", &["csv"]).save_file() {
-                let text = history::csv(series, &self.symptoms, &self.s.place.label());
+                let text = if metric == Metric::Uv { history::uv_csv(series) } else { history::csv(series, &self.symptoms, &self.s.place.label()) };
                 self.status = Some(match std::fs::write(&path, text) {
                     Ok(()) => format!("Saved {}", path.display()),
                     Err(e) => format!("Could not save: {e}"),
@@ -916,7 +1006,8 @@ impl App {
             }
         }
         if export_png {
-            let name = format!("baroweather-{}-pressure.png", self.s.place.name.to_lowercase().replace(' ', "-"));
+            let kind = if metric == Metric::Uv { "uv" } else { "pressure" };
+            let name = format!("baroweather-{}-{kind}.png", self.s.place.name.to_lowercase().replace(' ', "-"));
             if let (Some(path), Some(r)) = (rfd::FileDialog::new().set_file_name(&name).add_filter("PNG", &["png"]).save_file(), chart_rect) {
                 self.png_export = Some((path, r));
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
@@ -1171,9 +1262,10 @@ impl App {
     /// PNG export of the chart, and the README screenshot mode.
     fn screenshots(&mut self, ctx: &egui::Context) {
         let img = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
-        let want_history = self.shot.as_ref().is_some_and(|sh| sh.frames == 2) && std::env::var("BAROWEATHER_PAGE").as_deref() == Ok("history") && self.page != Page::History;
+        let want_history = self.shot.as_ref().is_some_and(|sh| sh.frames == 2) && matches!(std::env::var("BAROWEATHER_PAGE").as_deref(), Ok("history") | Ok("uv")) && self.page != Page::History;
         if want_history {
-            self.open_history();
+            let m = if std::env::var("BAROWEATHER_PAGE").as_deref() == Ok("uv") { Metric::Uv } else { Metric::Pressure };
+            self.open_history(m);
         }
         if self.shot.as_ref().is_some_and(|sh| sh.frames == 2) && std::env::var("BAROWEATHER_PAGE").as_deref() == Ok("settings") {
             self.page = Page::Settings;

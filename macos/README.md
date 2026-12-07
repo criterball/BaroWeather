@@ -11,7 +11,7 @@ weather-code text, so the Mac and Android apps always reach the same verdict.
 
 ## Download
 
-`dist/macos/BaroWeather-0.4.5-macos-universal.dmg` (also on the v0.4.5 release
+`dist/macos/BaroWeather-0.4.6-macos-universal.dmg` (also on the v0.4.6 release
 page) — one app for Apple Silicon and Intel Macs (macOS 11 or newer). Open the
 .dmg and drag `BaroWeather` onto `Applications`. It is ad-hoc signed, not
 notarized: the first time, right-click the app and choose **Open** (on macOS 15
@@ -30,9 +30,19 @@ layout (single column when the window is narrow):
   story and `ADD SYMPTOMS`.
 - 24-hour strip with pressure trend line and expandable details, 7-day list with
   range bars and expandable rain/pressure/sun rows, details grid.
+- UV index card (desktop only) under the pressure card: UV now with its WHO
+  level and advice, today's peak and when it happens, the hours with UV 3+, and
+  today's hourly UV as coloured bars. Click it for the UV history.
 - Long-range history: up to 92 past + 16 forecast days, hourly/daily, 7/30/all
   days, threshold guides, colour-blind hatch patterns, hover tooltip, symptom
   dots, statistics, `SHARE PNG` / `SHARE CSV` (saved where you choose).
+  A **Pressure / UV** switch shows the same chart for the UV index: daily bars
+  are each day's peak, coloured by WHO level (green low, yellow moderate,
+  orange high, red very high, violet extreme), with guides at 3, 6, 8 and 11.
+
+![UV history](../docs/screenshots/macos-uv-history.png)
+
+*UV history, 30 days, sample location (Cape Town, southern summer).*
 - Starred favorites page and chip strip, place search, private symptom log.
 - Settings: units, thresholds and trend sensitivity, banner and notifications,
   100–200 % text size, all seven themes, chart patterns, reduce motion.

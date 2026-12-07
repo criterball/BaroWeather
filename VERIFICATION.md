@@ -172,3 +172,13 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Issue | The forecast is requested with `past_days=1`, so the first daily entry is yesterday. The Mac app labelled it "Today", so every 7-day row was one day behind, the last forecast day was cut off, and the headline H / L, sunrise/sunset and "Rain today" showed yesterday's values |
 | Fix | Today is found by the date of the current reading (as Android's `findDay`); the 7-day list starts there and shows seven days; the range-bar scale uses only the shown days |
 | Test | `today_skips_the_past_day` (yesterday + today + tomorrow sample); live London check: rows and H / L match Open-Meteo's daily values for each date |
+
+### Desktop 0.4.6 UV index (macOS and Windows)
+
+| Check | Result |
+| --- | --- |
+| Data | History request adds `uv_index` to the same 92 + 16 day Open-Meteo series; missing values are kept as gaps (NaN), never as 0 |
+| Tests | `series_finds_now` (UV column present/absent/null), `uv_daily_bars_show_the_peak` (daily bar = day's peak, hourly bars, UV CSV) |
+| Visual | Dashboard UV card (level, advice, peak, UV 3+ window, hourly bars) and UV history (daily peaks, WHO colours, 3/6/8/11 guides, forecast faded) checked from the app's own window capture with live data |
+| Windows | Same source change; built and tested by GitHub Actions |
+

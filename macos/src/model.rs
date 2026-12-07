@@ -410,11 +410,13 @@ fn synthesize_days(d: &mut WeatherData) {
     d.days = days;
 }
 
-/// Long-range series (92 past + 16 forecast days of hourly sea-level pressure).
+/// Long-range series (92 past + 16 forecast days of hourly sea-level pressure and UV).
 #[derive(Clone, Debug, Default)]
 pub struct Series {
     pub times: Vec<NaiveDateTime>,
     pub hpa: Vec<f64>,
+    /// UV index for the same hours (NaN where the provider has none).
+    pub uv: Vec<f64>,
     /// Index of the hour that is "now" (last past sample).
     pub now_index: usize,
 }
@@ -424,15 +426,17 @@ pub fn parse_series(raw: &str) -> Result<Series, String> {
     let h = root.get("hourly").ok_or("No pressure history returned")?;
     let times = h.get("time").and_then(Value::as_array).ok_or("No pressure history returned")?;
     let vals = h.get("pressure_msl").and_then(Value::as_array).ok_or("No pressure history returned")?;
+    let uvs = h.get("uv_index").and_then(Value::as_array);
     let now_txt = root.pointer("/current/time").and_then(Value::as_str).unwrap_or("");
     let mut s = Series::default();
-    for (t, v) in times.iter().zip(vals) {
+    for (i, (t, v)) in times.iter().zip(vals).enumerate() {
         let (Some(t), Some(v)) = (t.as_str().and_then(|x| NaiveDateTime::parse_from_str(x, "%Y-%m-%dT%H:%M").ok()), v.as_f64()) else { continue };
         if now_txt.len() >= 13 && t.format("%Y-%m-%dT%H").to_string() == now_txt[..13] {
             s.now_index = s.times.len();
         }
         s.times.push(t);
         s.hpa.push(v);
+        s.uv.push(uvs.and_then(|u| u.get(i)).and_then(Value::as_f64).unwrap_or(f64::NAN));
     }
     if s.times.is_empty() {
         return Err("No pressure history returned".into());
@@ -610,5 +614,11 @@ mod tests {
         let s = parse_series(raw).unwrap();
         assert_eq!(s.hpa.len(), 2);
         assert_eq!(s.now_index, 1);
+        assert!(s.uv.iter().all(|v| v.is_nan()), "no uv_index column -> NaN");
+
+        let raw = r#"{"current":{"time":"2026-12-02T12:00"},"hourly":{"time":["2026-12-02T11:00","2026-12-02T12:00"],"pressure_msl":[1010,1011],"uv_index":[2.5,null]}}"#;
+        let s = parse_series(raw).unwrap();
+        assert_eq!(s.uv[0], 2.5);
+        assert!(s.uv[1].is_nan());
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "baroweather-mac"
-version = "0.4.5"
+version = "0.4.6"
 edition = "2021"
 publish = false
 description = "BaroWeather for macOS: pressure-first weather app sharing the Rust core with the Android build"

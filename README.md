@@ -39,15 +39,20 @@ See `VERIFICATION.md` for the build and verification results.
 
 **macOS version:** a native Mac app (Apple Silicon + Intel) now lives in
 `macos/`, sharing the same Rust core. Download
-`dist/macos/BaroWeather-0.4.5-macos-universal.dmg` (also attached to the
-v0.4.5 release); details in
+`dist/macos/BaroWeather-0.4.6-macos-universal.dmg` (also attached to the
+v0.4.6 release); details in
 [`macos/README.md`](macos/README.md).
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
 works even without a graphics driver) lives in `windows/`. It looks the same as the Mac app and uses the same Rust
-core. Download `BaroWeather-0.4.5-windows-x64.zip` from the v0.4.5 release (built by
+core. Download `BaroWeather-0.4.6-windows-x64.zip` from the v0.4.6 release (built by
 GitHub Actions, `.github/workflows/windows.yml`); details in
 [`windows/README.md`](windows/README.md).
+
+**Desktop 0.4.6 (macOS and Windows):** a UV index card under the pressure card
+(UV now, WHO level and advice, today's peak and UV 3+ hours, hourly bars) and a
+Pressure / UV switch on the history page (hourly or daily-peak bars over 7, 30
+or all days). The Android app is unchanged (0.4.5).
 
 ## Highlights
 

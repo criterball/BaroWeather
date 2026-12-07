@@ -14,7 +14,7 @@ the app itself (egui), so it looks the same as on the Mac.
 
 ## Download
 
-`BaroWeather-0.4.5-windows-x64.zip` on the
+`BaroWeather-0.4.6-windows-x64.zip` on the
 [Releases](https://github.com/criterball/BaroWeather/releases) page holds a
 **portable single .exe** for 64-bit Windows 10 or 11. There is nothing to
 install: unzip it anywhere and double-click `BaroWeather.exe`. It is not code-signed, so the first time
@@ -40,8 +40,8 @@ set `BAROWEATHER_RENDERER` to `gpu`, `warp` or `gl` before starting the app.
 
 Everything the macOS version has (see [`../macos/README.md`](../macos/README.md)):
 the warning banner, hero and pressure cards with gauge and sparkline, pressure
-story, 24-hour strip, 7-day list, details grid, long-range history with
-statistics and PNG/CSV export, favorites, place search, private symptom log,
+story, UV index card, 24-hour strip, 7-day list, details grid, long-range
+pressure and UV history with statistics and PNG/CSV export, favorites, place search, private symptom log,
 all settings and seven themes, 3-second hover help, and Open-Meteo with the
 MET Norway fallback and offline cache.
 
@@ -91,5 +91,5 @@ the London sample.
 `.github/workflows/windows.yml` runs `build-win.ps1` (Windows and core tests,
 release build with local paths stripped) on GitHub's Windows runner and zips
 the result. Every push that changes `windows/` or `core/` keeps the zip as a
-run artifact; running the workflow by hand with a tag (e.g. `v0.4.5`) attaches
+run artifact; running the workflow by hand with a tag (e.g. `v0.4.6`) attaches
 the zip to that release.

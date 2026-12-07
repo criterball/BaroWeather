@@ -120,6 +120,41 @@ pub fn gauge(p: &egui::Painter, rect: Rect, hpa: f64, low: f64, high: f64, c: &P
 }
 
 /// 24 h sparkline with threshold guides and min/max dots.
+/// WHO UV index colours: green, yellow, orange, red, violet.
+pub fn uv_color(uv: f64) -> Color32 {
+    match uv {
+        u if u < 3.0 => Color32::from_rgb(0x3E, 0xA7, 0x2D),
+        u if u < 6.0 => Color32::from_rgb(0xF2, 0xC8, 0x1B),
+        u if u < 8.0 => Color32::from_rgb(0xF5, 0x7C, 0x1F),
+        u if u < 11.0 => Color32::from_rgb(0xD8, 0x1E, 0x2C),
+        _ => Color32::from_rgb(0x8E, 0x5B, 0xD9),
+    }
+}
+
+/// Small hourly UV bar strip (dashboard card). `now` marks the current hour.
+pub fn uv_bars(p: &egui::Painter, rect: Rect, values: &[f64], now: Option<usize>, c: &Palette) {
+    p.rect_filled(rect, 8.0_f32, c.surface_raised);
+    if values.is_empty() {
+        return;
+    }
+    let inner = rect.shrink2(egui::vec2(8.0, 8.0));
+    let top = values.iter().cloned().filter(|v| !v.is_nan()).fold(8.0_f64, f64::max);
+    let slot = inner.width() / values.len() as f32;
+    let bw = (slot * 0.72).max(1.0);
+    for (i, v) in values.iter().enumerate() {
+        let x = inner.left() + slot * i as f32 + (slot - bw) / 2.0;
+        if Some(i) == now {
+            p.line_segment([egui::pos2(x + bw / 2.0, inner.top()), egui::pos2(x + bw / 2.0, inner.bottom())], Stroke::new(1.0_f32, c.text2));
+        }
+        if v.is_nan() || *v <= 0.0 {
+            p.line_segment([egui::pos2(x, inner.bottom()), egui::pos2(x + bw, inner.bottom())], Stroke::new(1.0_f32, c.divider));
+            continue;
+        }
+        let h = (*v / top) as f32 * inner.height();
+        p.rect_filled(Rect::from_min_max(egui::pos2(x, inner.bottom() - h.max(2.0)), egui::pos2(x + bw, inner.bottom())), 1.5_f32, uv_color(*v));
+    }
+}
+
 pub fn sparkline(p: &egui::Painter, rect: Rect, values: &[f64], low: f64, high: f64, c: &Palette) {
     let v: Vec<f64> = values.iter().copied().filter(|x| !x.is_nan()).collect();
     if v.len() < 2 {

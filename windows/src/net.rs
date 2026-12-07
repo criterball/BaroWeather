@@ -136,10 +136,10 @@ pub fn fetch_met_no(p: &Place) -> Result<WeatherData, String> {
     }
 }
 
-/// 92 past days + 16 forecast days of hourly sea-level pressure (Open-Meteo only).
+/// 92 past days + 16 forecast days of hourly sea-level pressure and UV index (Open-Meteo only).
 pub fn fetch_series(p: &Place) -> Result<Series, String> {
     let key = cache_key(p.latitude, p.longitude);
-    let url = format!("{FORECAST_URL}?latitude={:.4}&longitude={:.4}&current=pressure_msl&hourly=pressure_msl&timezone=auto&past_days=92&forecast_days=16", p.latitude, p.longitude);
+    let url = format!("{FORECAST_URL}?latitude={:.4}&longitude={:.4}&current=pressure_msl&hourly=pressure_msl,uv_index&timezone=auto&past_days=92&forecast_days=16", p.latitude, p.longitude);
     match get(&url, APP_UA, 0) {
         Ok(r) if (200..300).contains(&r.status) => {
             let s = model::parse_series(&r.body)?;

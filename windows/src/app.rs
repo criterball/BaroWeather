@@ -539,7 +539,7 @@ impl App {
                     tip(ui.label(RichText::new(weather::description(d.current.weather_code)).size(16.0)), "Current conditions");
                 });
             });
-            let today = d.days.first();
+            let today = model::today(d);
             let hi_lo = today.map(|t| format!("H {}  L {}", fmt::temp(s, t.temperature_max), fmt::temp(s, t.temperature_min))).unwrap_or_default();
             tip(
                 ui.label(RichText::new(format!("Feels like {} · {} · {}", fmt::temp(s, d.current.apparent_temperature), hi_lo, if d.current.is_day { "Day" } else { "Night" })).size(12.5).color(c.text2)),
@@ -742,14 +742,17 @@ impl App {
         let c = self.pal;
         let Some(d) = &self.data else { return };
         let s = &self.s;
-        let (wlo, whi) = d.days.iter().fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x.temperature_min), b.max(x.temperature_max)));
+        // Start at today (the data also holds yesterday) and show seven days.
+        let first = model::today_index(d);
+        let shown: Vec<(usize, &model::Day)> = d.days.iter().enumerate().skip(first).take(7).collect();
+        let (wlo, whi) = shown.iter().fold((f64::MAX, f64::MIN), |(a, b), (_, x)| (a.min(x.temperature_min), b.max(x.temperature_max)));
         let mut sel = self.sel_day;
         card(ui, &c, false, |ui| {
             label2(ui, &c, "7-DAY FORECAST");
-            for (i, day) in d.days.iter().enumerate().take(7) {
+            for &(i, day) in &shown {
                 let on = sel == Some(i);
                 let resp = ui.horizontal(|ui| {
-                    tip(ui.add_sized([56.0, 30.0], egui::Label::new(RichText::new(fmt::day_name(&day.time, i)).strong())), "Click the row for rain amount, pressure range and sunrise/sunset");
+                    tip(ui.add_sized([56.0, 30.0], egui::Label::new(RichText::new(fmt::day_name(&day.time, i == first)).strong())), "Click the row for rain amount, pressure range and sunrise/sunset");
                     let (r, ir) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
                     draw::condition_icon(ui.painter(), r, day.weather_code, true, &c);
                     tip(ir, weather::description(day.weather_code));
@@ -791,7 +794,7 @@ impl App {
         let s = &self.s;
         let ni = model::now_index(d);
         let h = d.hours.get(ni).cloned().unwrap_or_default();
-        let today = d.days.first().cloned().unwrap_or_default();
+        let today = model::today(d).cloned().unwrap_or_default();
         let cur = &d.current;
         let mut items: Vec<(&str, String)> = vec![
             ("Wind", format!("{} {} · gusts {}", fmt::wind(s, cur.wind_speed), fmt::compass(cur.wind_direction), fmt::wind(s, cur.wind_gusts))),

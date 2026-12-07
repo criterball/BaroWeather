@@ -10,7 +10,8 @@ $version = (Select-String -Path (Join-Path $here 'Cargo.toml') -Pattern '^versio
 
 # Keep local folder names (user name, home path) out of the binary.
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-$env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$cargoHome=/cargo --remap-path-prefix=$root=/src --remap-path-prefix=$env:USERPROFILE=/home".Trim()
+# rustc uses the LAST matching prefix, so the most specific comes last.
+$env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$env:USERPROFILE=/home --remap-path-prefix=$cargoHome=/cargo --remap-path-prefix=$root=/src".Trim()
 
 Push-Location $here
 try {

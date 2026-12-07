@@ -463,6 +463,18 @@ pub fn now_index(d: &WeatherData) -> usize {
     d.hours.iter().position(|h| h.time.starts_with(prefix)).unwrap_or(0)
 }
 
+/// Index of today's entry in `days`: the date of the current reading (Android `findDay`).
+/// Open-Meteo is asked for `past_days=1`, so `days[0]` is yesterday, not today.
+pub fn today_index(d: &WeatherData) -> usize {
+    let Some(date) = d.current.time.get(..10) else { return 0 };
+    d.days.iter().position(|day| day.time.get(..10) == Some(date)).unwrap_or(0)
+}
+
+/// Today's forecast day (high/low, sunrise/sunset, rain today).
+pub fn today(d: &WeatherData) -> Option<&Day> {
+    d.days.get(today_index(d))
+}
+
 /// Same as Android `PressureEvaluation.evaluate`, then the shared Rust `assess`.
 pub fn evaluate(d: &WeatherData, config: PressureConfig, previous: Option<AlertLevel>) -> Evaluation {
     let ni = now_index(d);
@@ -553,6 +565,22 @@ mod tests {
         let s = story(&e, PressureConfig::default(), 0);
         assert!(s.starts_with("Low pressure is here now at 1004"), "{s}");
         assert!(s.contains("Next 12 h forecast"));
+    }
+
+    #[test]
+    fn today_skips_the_past_day() {
+        // past_days=1: the first daily entry is yesterday.
+        let raw = OM.replace(
+            r#""daily":{"time":["2026-12-02"],"weather_code":[63],"temperature_2m_max":[10],"temperature_2m_min":[6],"sunrise":["2026-12-02T07:45"],"sunset":["2026-12-02T15:53"]}"#,
+            r#""daily":{"time":["2026-12-01","2026-12-02","2026-12-03"],"weather_code":[3,63,61],"temperature_2m_max":[4,10,12],"temperature_2m_min":[1,6,7],"sunrise":["2026-12-01T07:44","2026-12-02T07:45","2026-12-03T07:46"],"sunset":["2026-12-01T15:54","2026-12-02T15:53","2026-12-03T15:53"]}"#,
+        );
+        let d = parse_open_meteo(&raw).unwrap();
+        assert_eq!(d.days.len(), 3);
+        assert_eq!(today_index(&d), 1);
+        let t = today(&d).unwrap();
+        assert_eq!((t.time.as_str(), t.temperature_max, t.sunset.as_str()), ("2026-12-02", 10.0, "2026-12-02T15:53"));
+        assert_eq!(crate::fmt::day_name(&d.days[1].time, true), "Today");
+        assert_eq!(crate::fmt::day_name(&d.days[2].time, false), "Thu");
     }
 
     #[test]

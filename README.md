@@ -45,7 +45,8 @@ v0.4.5 release); details in
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
 works even without a graphics driver) lives in `windows/`. It looks the same as the Mac app and uses the same Rust
-core. Download `dist/windows/BaroWeather-0.4.4-windows-x64.exe`; details in
+core. Download `BaroWeather-0.4.5-windows-x64.zip` from the v0.4.5 release (built by
+GitHub Actions, `.github/workflows/windows.yml`); details in
 [`windows/README.md`](windows/README.md).
 
 ## Highlights
@@ -148,7 +149,7 @@ text scales.
 | `macos/` | macOS app (Rust + egui) using the same `core/`; build scripts |
 | `dist/macos/` | Universal macOS app (.dmg) |
 | `windows/` | Windows app (Rust + egui) using the same `core/`; build scripts |
-| `dist/windows/` | Portable Windows app (.exe) |
+| `.github/workflows/windows.yml` | Builds the portable Windows zip on GitHub |
 | `reports/` | Data-source notes |
 | Root docs | `DESIGN_GUI.md`, `PRESSURE_ALERTS.md`, `FEATURE_BACKLOG.md`, `VERIFICATION.md`, `goals.txt` |
 

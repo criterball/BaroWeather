@@ -35,3 +35,6 @@ dist/macos/*.app/
 # Windows build output (only the .exe is published).
 windows/target/
 .DS_Store
+
+# Windows builds come from GitHub Actions (release zip), not the repo.
+dist/windows/*.exe

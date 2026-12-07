@@ -14,9 +14,10 @@ the app itself (egui), so it looks the same as on the Mac.
 
 ## Download
 
-`dist/windows/BaroWeather-0.4.4-windows-x64.exe` is a **portable single
-.exe** for 64-bit Windows 10 or 11. There is nothing to install: save it
-anywhere and double-click it. It is not code-signed, so the first time
+`BaroWeather-0.4.5-windows-x64.zip` on the
+[Releases](https://github.com/criterball/BaroWeather/releases) page holds a
+**portable single .exe** for 64-bit Windows 10 or 11. There is nothing to
+install: unzip it anywhere and double-click `BaroWeather.exe`. It is not code-signed, so the first time
 SmartScreen may say "Windows protected your PC". Click **More info**, then
 **Run anyway**.
 
@@ -84,3 +85,11 @@ the London sample.
 | `src/history.rs` | Long-range histogram, statistics, CSV |
 | `src/theme.rs` | The seven Android palettes |
 | `build.rs`, `assets/app.rc`, `assets/app.ico` | Exe icon and version info |
+
+## Built by GitHub Actions
+
+`.github/workflows/windows.yml` runs `build-win.ps1` (Windows and core tests,
+release build with local paths stripped) on GitHub's Windows runner and zips
+the result. Every push that changes `windows/` or `core/` keeps the zip as a
+run artifact; running the workflow by hand with a tag (e.g. `v0.4.5`) attaches
+the zip to that release.

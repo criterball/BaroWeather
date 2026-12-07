@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/uv_card"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/bg_card"
+    android:layout_marginBottom="12dp" android:clickable="true" android:focusable="true"
+    android:contentDescription="@string/uv_history_hint">
+
+    <TextView style="@style/CardTitle" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="@string/uv_card_title"
+        android:textColor="?attr/bwAccent" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+
+        <TextView android:id="@+id/uv_value" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/unknown"
+            android:textSize="34sp" android:textStyle="bold"
+            android:textColor="?attr/bwTextPrimary" />
+
+        <TextView android:id="@+id/uv_level" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginLeft="12dp" android:textSize="16sp"
+            android:textStyle="bold" android:maxLines="1" />
+    </LinearLayout>
+
+    <TextView android:id="@+id/uv_advice" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="13sp"
+        android:textColor="?attr/bwTextSecondary" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:layout_marginTop="6dp">
+
+        <TextView android:id="@+id/uv_peak_chip" style="@style/ChipText"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginRight="6dp" android:maxLines="1" />
+
+        <TextView android:id="@+id/uv_window_chip" style="@style/ChipText"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:maxLines="1" android:textColor="?attr/bwTextSecondary" />
+    </LinearLayout>
+
+    <com.baroweather.app.UvBarsView android:id="@+id/uv_bars"
+        android:layout_width="match_parent" android:layout_height="72dp"
+        android:background="@drawable/bg_chip" android:layout_marginTop="8dp" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:text="@string/uv_history_hint"
+        android:textSize="12sp" android:textColor="?attr/bwTextSecondary" />
+</LinearLayout>

@@ -69,6 +69,28 @@ public final class PressureHistoryExport {
         return file;
     }
 
+    /** CSV of the hourly UV index series (no symptom notes). */
+    public static File writeUvCsv(Context context, WeatherRepository.PressureSeries series,
+            String currentTime) throws IOException {
+        File file = ExportSharer.createFile(context, "uv-history", "csv");
+        Writer writer = new OutputStreamWriter(new FileOutputStream(file), "UTF-8");
+        try {
+            writer.write("time_iso,uv_index,who_level,period\n");
+            for (int i = 0; i < series.uvLabels.length && i < series.uvValues.length; i++) {
+                String label = series.uvLabels[i];
+                double uv = series.uvValues[i];
+                String period = currentTime.length() > 0 && label.compareTo(currentTime) >= 0
+                        ? "forecast" : "past";
+                writer.write(csv(label) + "," + String.format(Locale.US, "%.2f", uv) + ","
+                        + csv(UvLevels.name(uv)) + "," + period + "\n");
+            }
+            writer.flush();
+        } finally {
+            writer.close();
+        }
+        return file;
+    }
+
     private static String num(double value) {
         return String.format(Locale.US, "%.4f", value);
     }

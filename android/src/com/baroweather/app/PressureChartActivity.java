@@ -21,6 +21,10 @@ import java.util.concurrent.Executors;
 
 /** Long-range pressure histogram with past reanalysis and forecast bars. */
 public final class PressureChartActivity extends BaseActivity {
+    /** Intent extra: which series to open with ({@link #METRIC_UV} or pressure). */
+    public static final String EXTRA_METRIC = "metric";
+    public static final String METRIC_UV = "uv";
+
     private static final int MODE_HOURLY = 0;
     private static final int MODE_DAILY = 1;
 
@@ -43,6 +47,10 @@ public final class PressureChartActivity extends BaseActivity {
     private Button sevenButton;
     private Button thirtyButton;
     private Button allButton;
+    private Button pressureButton;
+    private Button uvButton;
+    private TextView titleView;
+    private boolean uvMetric;
 
     private int mode = MODE_DAILY;
     private int rangeDays = RANGE_ALL;
@@ -63,6 +71,24 @@ public final class PressureChartActivity extends BaseActivity {
         sevenButton = findViewById(R.id.button_7d);
         thirtyButton = findViewById(R.id.button_30d);
         allButton = findViewById(R.id.button_all);
+        pressureButton = findViewById(R.id.button_metric_pressure);
+        uvButton = findViewById(R.id.button_metric_uv);
+        titleView = findViewById(R.id.chart_title);
+        uvMetric = METRIC_UV.equals(getIntent().getStringExtra(EXTRA_METRIC));
+        pressureButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                uvMetric = false;
+                apply();
+            }
+        });
+        uvButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                uvMetric = true;
+                apply();
+            }
+        });
 
         placeView.setText(store.getPlaceName());
         hourlyButton.setOnClickListener(new View.OnClickListener() {
@@ -147,8 +173,9 @@ public final class PressureChartActivity extends BaseActivity {
             }
         }
         if (series == null) {
-            statusView.setText(R.string.chart_loading);
+            statusView.setText(uvMetric ? R.string.uv_loading : R.string.chart_loading);
         }
+        updateButtonStates();
         loadFreshData();
     }
 
@@ -198,19 +225,31 @@ public final class PressureChartActivity extends BaseActivity {
 
     private void apply() {
         updateButtonStates();
-        if (series == null || series.values.length == 0) {
+        titleView.setText(uvMetric ? R.string.uv_history : R.string.pressure_history);
+        histogram.setUvMode(uvMetric);
+        if (series == null) {
+            return;
+        }
+        float[] sourceValues = uvMetric ? series.uvValues : series.values;
+        String[] sourceLabels = uvMetric ? series.uvLabels : series.labels;
+        if (sourceValues.length == 0) {
+            histogram.setData(new float[0], new String[0], new String[0], 0f, 0f, 0);
+            stats.removeAllViews();
+            statusView.setText(uvMetric ? getString(R.string.uv_loading) : "");
             return;
         }
         String currentTime = currentTime();
         float[] values;
         String[] labels;
+        DailySeries daily = null;
         if (mode == MODE_DAILY) {
-            DailySeries daily = aggregateDaily(series.values, series.labels);
+            daily = uvMetric ? aggregateDailyPeak(sourceValues, sourceLabels)
+                    : aggregateDaily(sourceValues, sourceLabels);
             values = daily.values;
             labels = daily.labels;
         } else {
-            values = series.values;
-            labels = series.labels;
+            values = sourceValues;
+            labels = sourceLabels;
         }
 
         int[] window = rangeWindow(labels, currentTime, rangeDays, mode);
@@ -221,8 +260,7 @@ public final class PressureChartActivity extends BaseActivity {
             boolean forecast = currentTime.length() > 0 && labels[i].compareTo(currentTime) >= 0;
             details[i] = forecast ? "FORECAST" : "PAST";
         }
-        if (mode == MODE_DAILY) {
-            DailySeries daily = aggregateDaily(series.values, series.labels);
+        if (daily != null) {
             for (int i = 0; i < values.length && i < daily.details.length; i++) {
                 int sourceIndex = window[0] + i;
                 if (sourceIndex < daily.details.length) {
@@ -239,8 +277,8 @@ public final class PressureChartActivity extends BaseActivity {
         histogram.setPatterns(patterns);
         TextView legend = findViewById(R.id.chart_legend);
         if (legend != null) {
-            legend.setText(patterns ? R.string.chart_legend_patterns
-                    : R.string.chart_legend_symptoms);
+            legend.setText(uvMetric ? R.string.uv_legend : patterns
+                    ? R.string.chart_legend_patterns : R.string.chart_legend_symptoms);
         }
         float low = (float) store.getLow();
         float high = (float) store.getHigh();
@@ -252,19 +290,25 @@ public final class PressureChartActivity extends BaseActivity {
                 symptomCount++;
             }
         }
-        histogram.setContentDescription(getString(R.string.pressure_history)
+        histogram.setContentDescription(getString(uvMetric ? R.string.uv_history
+                : R.string.pressure_history)
                 + ": " + values.length + " bars. " + getString(R.string.pressure_history_hint)
                 + (symptomCount > 0 ? " " + symptomCount + " bars have symptom entries."
                         : ""));
-        renderStats(values, labels, currentTime);
+        if (uvMetric) {
+            renderUvStats(values, labels, currentTime);
+        } else {
+            renderStats(values, labels, currentTime);
+        }
 
-        int pastHours = Math.max(0, indexOfTime(series.labels, currentTime));
+        int pastHours = Math.max(0, indexOfTime(sourceLabels, currentTime));
         int pastDays = pastHours / 24;
-        int futureDays = Math.max(0, series.labels.length - pastHours - 1) / 24;
+        int futureDays = Math.max(0, sourceLabels.length - pastHours - 1) / 24;
         statusView.setText(String.format(Locale.US,
                 "%d past days + %d forecast days · %s",
                 pastDays, futureDays,
-                mode == MODE_HOURLY ? "hourly bars" : "daily averages"));
+                mode == MODE_HOURLY ? "hourly bars"
+                        : uvMetric ? "daily peaks" : "daily averages"));
     }
 
     private double valueAtCurrentTime() {
@@ -289,12 +333,14 @@ public final class PressureChartActivity extends BaseActivity {
             public void run() {
                 try {
                     File dir = new File(getCacheDir(), "export");
-                    final File file = histogram.exportPng(dir);
+                    final File file = histogram.exportPng(dir,
+                            uvMetric ? "uv-chart-" : "pressure-chart-");
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
                             ExportSharer.share(PressureChartActivity.this, file,
-                                    "image/png", getString(R.string.pressure_history));
+                                    "image/png", getString(uvMetric ? R.string.uv_history
+                                            : R.string.pressure_history));
                             Toast.makeText(PressureChartActivity.this, R.string.export_shared,
                                     Toast.LENGTH_SHORT).show();
                         }
@@ -320,17 +366,22 @@ public final class PressureChartActivity extends BaseActivity {
         }
         final WeatherRepository.PressureSeries snapshot = series;
         final String now = currentTime();
+        final boolean uv = uvMetric;
         executor.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    final File file = PressureHistoryExport.writeCsv(
-                            PressureChartActivity.this, snapshot, now, symptoms);
+                    final File file = uv
+                            ? PressureHistoryExport.writeUvCsv(
+                                    PressureChartActivity.this, snapshot, now)
+                            : PressureHistoryExport.writeCsv(
+                                    PressureChartActivity.this, snapshot, now, symptoms);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
                             ExportSharer.share(PressureChartActivity.this, file,
-                                    "text/csv", getString(R.string.pressure_history));
+                                    "text/csv", getString(uv ? R.string.uv_history
+                                            : R.string.pressure_history));
                             Toast.makeText(PressureChartActivity.this, R.string.export_shared,
                                     Toast.LENGTH_SHORT).show();
                         }
@@ -402,6 +453,54 @@ public final class PressureChartActivity extends BaseActivity {
         addStat("Bars", String.format(Locale.US, "%d", values.length));
     }
 
+    private void renderUvStats(float[] values, String[] labels, String currentTime) {
+        stats.removeAllViews();
+        if (values.length == 0) {
+            return;
+        }
+        float peak = values[0];
+        String peakAt = labels[0];
+        float sum = 0f;
+        float forecastPeak = Float.NaN;
+        java.util.Map<String, Float> dayPeaks = new LinkedHashMap<String, Float>();
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] > peak) {
+                peak = values[i];
+                peakAt = labels[i];
+            }
+            sum += values[i];
+            if (currentTime.length() > 0 && labels[i].compareTo(currentTime.substring(0,
+                    Math.min(labels[i].length(), currentTime.length()))) >= 0) {
+                forecastPeak = Float.isNaN(forecastPeak) ? values[i]
+                        : Math.max(forecastPeak, values[i]);
+            }
+            String day = labels[i].length() >= 10 ? labels[i].substring(0, 10) : labels[i];
+            Float before = dayPeaks.get(day);
+            dayPeaks.put(day, before == null ? values[i] : Math.max(before, values[i]));
+        }
+        int days3 = 0;
+        int days8 = 0;
+        for (Float p : dayPeaks.values()) {
+            if (p >= 3f) {
+                days3++;
+            }
+            if (p >= 8f) {
+                days8++;
+            }
+        }
+        String when = peakAt.length() >= 16 ? peakAt.substring(5, 10) + " " + peakAt.substring(11, 16)
+                : peakAt.length() >= 10 ? peakAt.substring(5, 10) : peakAt;
+        addStat("Highest", String.format(Locale.US, "%.1f (%s) · %s", peak,
+                UvLevels.name(peak), when));
+        addStat(mode == MODE_DAILY ? "Average daily peak" : "Average", String.format(Locale.US,
+                "%.1f", sum / values.length));
+        addStat("Days with UV 3+", String.format(Locale.US, "%d of %d", days3, dayPeaks.size()));
+        addStat("Days with UV 8+", String.format(Locale.US, "%d of %d", days8, dayPeaks.size()));
+        addStat("Forecast peak", Float.isNaN(forecastPeak) ? getString(R.string.unknown)
+                : String.format(Locale.US, "%.1f (%s)", forecastPeak, UvLevels.name(forecastPeak)));
+        addStat("Bars", String.format(Locale.US, "%d", values.length));
+    }
+
     private void addStat(String label, String value) {
         ThemeColors colors = new ThemeColors(this);
         TextView labelView = new TextView(this);
@@ -433,6 +532,8 @@ public final class PressureChartActivity extends BaseActivity {
         setButtonState(sevenButton, rangeDays == RANGE_7_DAYS, colors);
         setButtonState(thirtyButton, rangeDays == RANGE_30_DAYS, colors);
         setButtonState(allButton, rangeDays == RANGE_ALL, colors);
+        setButtonState(pressureButton, !uvMetric, colors);
+        setButtonState(uvButton, uvMetric, colors);
     }
 
     private static void setButtonState(Button button, boolean selected, ThemeColors colors) {
@@ -494,6 +595,34 @@ public final class PressureChartActivity extends BaseActivity {
         result.details = details.toArray(new String[details.size()]);
         for (int i = 0; i < means.size(); i++) {
             result.values[i] = means.get(i);
+        }
+        return result;
+    }
+
+    /** One bar per day holding the day's highest hourly UV index. */
+    private static DailySeries aggregateDailyPeak(float[] values, String[] labels) {
+        Map<String, Float> peaks = new LinkedHashMap<String, Float>();
+        Map<String, String> peakTimes = new LinkedHashMap<String, String>();
+        for (int i = 0; i < values.length; i++) {
+            String key = labels[i].length() >= 10 ? labels[i].substring(0, 10) : labels[i];
+            Float before = peaks.get(key);
+            if (before == null || values[i] > before) {
+                peaks.put(key, values[i]);
+                peakTimes.put(key, labels[i]);
+            }
+        }
+        DailySeries result = new DailySeries();
+        result.values = new float[peaks.size()];
+        result.labels = new String[peaks.size()];
+        result.details = new String[peaks.size()];
+        int i = 0;
+        for (Map.Entry<String, Float> e : peaks.entrySet()) {
+            result.values[i] = e.getValue();
+            result.labels[i] = e.getKey();
+            String at = peakTimes.get(e.getKey());
+            result.details[i] = String.format(Locale.US, "Peak %s at %s", UvLevels.name(e.getValue()),
+                    at != null && at.length() >= 16 ? at.substring(11, 16) : "—");
+            i++;
         }
         return result;
     }

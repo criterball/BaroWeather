@@ -11,6 +11,8 @@ public final class WeatherData {
     public double longitude;
     public double elevation;
     public String timezone;
+    /** Seconds east of UTC at the place; null when unknown (device time zone is used). */
+    public Integer utcOffsetSeconds;
     public long fetchedAt;
     /** "open-meteo" or "met-no"; used for attribution and source display. */
     public String provider = "open-meteo";

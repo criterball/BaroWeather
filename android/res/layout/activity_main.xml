@@ -22,6 +22,7 @@
             <include layout="@layout/saved_places_strip" />
             <include layout="@layout/hero_card" />
             <include layout="@layout/pressure_card" />
+            <include layout="@layout/uv_card" />
             <include layout="@layout/story_card" />
             <include layout="@layout/hourly_section" />
             <include layout="@layout/daily_section" />

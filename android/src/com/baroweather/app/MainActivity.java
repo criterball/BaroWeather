@@ -50,6 +50,21 @@ public final class MainActivity extends BaseActivity {
     private ProgressBar progress;
     private Button placeButton;
     private TextView placeName;
+    private TextView placeTime;
+    private TextView uvValue;
+    private TextView uvLevel;
+    private TextView uvAdvice;
+    private TextView uvPeakChip;
+    private TextView uvWindowChip;
+    private UvBarsView uvBars;
+    private final Runnable clockTick = new Runnable() {
+        @Override
+        public void run() {
+            updatePlaceTime();
+            long now = System.currentTimeMillis();
+            ui.postDelayed(this, 60000L - now % 60000L + 50L);
+        }
+    };
     private TextView temperature;
     private TextView condition;
     private TextView feelsLike;
@@ -98,6 +113,13 @@ public final class MainActivity extends BaseActivity {
         progress = findViewById(R.id.refresh_progress);
         placeButton = findViewById(R.id.place_button);
         placeName = findViewById(R.id.place_name);
+        placeTime = findViewById(R.id.place_time);
+        uvValue = findViewById(R.id.uv_value);
+        uvLevel = findViewById(R.id.uv_level);
+        uvAdvice = findViewById(R.id.uv_advice);
+        uvPeakChip = findViewById(R.id.uv_peak_chip);
+        uvWindowChip = findViewById(R.id.uv_window_chip);
+        uvBars = findViewById(R.id.uv_bars);
         temperature = findViewById(R.id.temperature);
         condition = findViewById(R.id.condition);
         feelsLike = findViewById(R.id.feels_like);
@@ -170,6 +192,16 @@ public final class MainActivity extends BaseActivity {
         pressureValue.setOnClickListener(openHistory);
         gauge.setContentDescription(getString(R.string.pressure_history_hint));
         pressureValue.setContentDescription(getString(R.string.pressure_history_hint));
+        View.OnClickListener openUv = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent intent = new Intent(MainActivity.this, PressureChartActivity.class);
+                intent.putExtra(PressureChartActivity.EXTRA_METRIC, PressureChartActivity.METRIC_UV);
+                startActivity(intent);
+            }
+        };
+        findViewById(R.id.uv_card).setOnClickListener(openUv);
+        uvBars.setOnClickListener(openUv);
         findViewById(R.id.button_symptom_log).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -210,6 +242,26 @@ public final class MainActivity extends BaseActivity {
             data.placeName = store.getPlaceName();
             render(data, showingCache);
         }
+        ui.removeCallbacks(clockTick);
+        clockTick.run();
+    }
+
+    @Override
+    protected void onPause() {
+        ui.removeCallbacks(clockTick);
+        super.onPause();
+    }
+
+    /** Full date and time at the place, under its name; kept current to the minute. */
+    private void updatePlaceTime() {
+        if (placeTime == null) {
+            return;
+        }
+        if (data == null) {
+            placeTime.setText("");
+            return;
+        }
+        placeTime.setText(UvLevels.placeTime(System.currentTimeMillis(), data.utcOffsetSeconds));
     }
 
     @Override
@@ -454,6 +506,7 @@ public final class MainActivity extends BaseActivity {
                 });
 
         placeName.setText(weather.placeName);
+        updatePlaceTime();
         temperature.setText(formatTemp(now.temperature));
         fitTemperatureText();
         condition.setText(NativeCore.condition(now.weatherCode));
@@ -504,6 +557,7 @@ public final class MainActivity extends BaseActivity {
         pressureStatus.setText(alert.warning ? alert.title : getString(R.string.stable_pressure));
         pressureStatus.setTextColor(alert.warning ? colors.alert : colors.accent);
 
+        renderUv(weather, nowIndex);
         renderHourly(weather, nowIndex);
         renderDaily(weather);
         renderDetails(weather, now, today, currentHpa);
@@ -518,6 +572,83 @@ public final class MainActivity extends BaseActivity {
         sourceLabel.setText("met-no".equals(weather.provider)
                 ? R.string.source_met_no : R.string.source);
         WidgetUpdater.update(this, weather);
+    }
+
+    /** UV card: the index now with its WHO level, today's peak and hourly bars. */
+    private void renderUv(WeatherData weather, int nowIndex) {
+        WeatherData.Hour hourNow = hourAt(weather, nowIndex);
+        double uvNow = hourNow == null ? Double.NaN : hourNow.uvIndex;
+        String date = weather.current.time != null && weather.current.time.length() >= 10
+                ? weather.current.time.substring(0, 10) : "";
+        java.util.List<Float> values = new java.util.ArrayList<Float>();
+        java.util.List<String> hours = new java.util.ArrayList<String>();
+        int nowPos = -1;
+        double peak = Double.NaN;
+        String peakAt = "";
+        String firstProtect = null;
+        String lastProtect = null;
+        for (int i = 0; i < weather.hours.size(); i++) {
+            WeatherData.Hour h = weather.hours.get(i);
+            if (h.time == null || date.length() == 0 || !h.time.startsWith(date)) {
+                continue;
+            }
+            if (i == nowIndex) {
+                nowPos = values.size();
+            }
+            values.add((float) h.uvIndex);
+            hours.add(h.time.length() >= 13 ? h.time.substring(11, 13) : "");
+            if (!Double.isNaN(h.uvIndex)) {
+                if (Double.isNaN(peak) || h.uvIndex > peak) {
+                    peak = h.uvIndex;
+                    peakAt = WeatherRepository.clockTime(h.time);
+                }
+                if (h.uvIndex >= 3.0) {
+                    if (firstProtect == null) {
+                        firstProtect = WeatherRepository.clockTime(h.time);
+                    }
+                    lastProtect = WeatherRepository.clockTime(h.time);
+                }
+            }
+        }
+        ThemeColors colors = new ThemeColors(this);
+        if (Double.isNaN(uvNow) && Double.isNaN(peak)) {
+            uvValue.setText("—");
+            uvLevel.setText("");
+            uvAdvice.setText(R.string.uv_no_data);
+            uvPeakChip.setVisibility(View.GONE);
+            uvWindowChip.setVisibility(View.GONE);
+            uvBars.setVisibility(View.GONE);
+            return;
+        }
+        uvPeakChip.setVisibility(View.VISIBLE);
+        uvWindowChip.setVisibility(View.VISIBLE);
+        uvBars.setVisibility(View.VISIBLE);
+        if (Double.isNaN(uvNow)) {
+            uvValue.setText("—");
+            uvLevel.setText("");
+            uvAdvice.setText("");
+        } else {
+            uvValue.setText(String.format(Locale.US, "%.0f", uvNow));
+            uvLevel.setText(UvLevels.name(uvNow));
+            uvLevel.setTextColor(UvLevels.color(uvNow));
+            uvAdvice.setText(UvLevels.advice(uvNow));
+        }
+        if (Double.isNaN(peak)) {
+            uvPeakChip.setVisibility(View.GONE);
+        } else {
+            uvPeakChip.setText(String.format(Locale.US, "Peak today %.0f at %s", peak, peakAt));
+            uvPeakChip.setTextColor(UvLevels.color(peak));
+        }
+        uvWindowChip.setText(firstProtect == null ? "No UV 3+ today"
+                : "UV 3+ " + firstProtect + "–" + lastProtect);
+        float[] array = new float[values.size()];
+        for (int i = 0; i < array.length; i++) {
+            array[i] = values.get(i);
+        }
+        uvBars.setValues(array, hours.toArray(new String[hours.size()]), nowPos);
+        uvBars.setContentDescription("UV index today, hour by hour. "
+                + getString(R.string.uv_history_hint));
+        uvValue.setTextColor(colors.textPrimary);
     }
 
     private void showDisclaimer() {

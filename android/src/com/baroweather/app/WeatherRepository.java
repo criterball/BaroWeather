@@ -28,7 +28,7 @@ public final class WeatherRepository {
     private static final String METNO_URL =
             "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 
-    private static final String APP_UA = "BaroWeather/0.4.5 (sideloaded Android app)";
+    private static final String APP_UA = "BaroWeather/0.4.8 (sideloaded Android app)";
     // met.no requires an identifying name/version/URL User-Agent, not a generic Dalvik one.
     private static final String METNO_UA = "BaroWeather/0.4.5 github.com/criterball/BaroWeather";
     private static final long NORDIC_MIN_CACHE_MS = 30L * 60L * 1000L;
@@ -239,13 +239,16 @@ public final class WeatherRepository {
         public String[] labels;
         public String currentTime;
         public String rawJson;
+        /** Hourly UV index with its own times (empty for an older cached series). */
+        public float[] uvValues = new float[0];
+        public String[] uvLabels = new String[0];
     }
 
     public static PressureSeries fetchPressureSeries(double latitude, double longitude)
             throws Exception {
         String url = FORECAST_URL
                 + "?latitude=" + latitude + "&longitude=" + longitude
-                + "&current=pressure_msl&hourly=pressure_msl"
+                + "&current=pressure_msl&hourly=pressure_msl,uv_index"
                 + "&timezone=auto&past_days=92&forecast_days=16";
         String raw = download(url, APP_UA, 0L).body;
         PressureSeries series = parsePressureSeries(raw);
@@ -283,6 +286,24 @@ public final class WeatherRepository {
         for (int i = 0; i < values.size(); i++) {
             series.values[i] = values.get(i);
             series.labels[i] = labels.get(i);
+        }
+        JSONArray uv = hourly.optJSONArray("uv_index");
+        if (uv != null) {
+            java.util.List<Float> uvValues = new ArrayList<Float>();
+            java.util.List<String> uvLabels = new ArrayList<String>();
+            int uvCount = Math.min(times.length(), uv.length());
+            for (int i = 0; i < uvCount; i++) {
+                double value = uv.isNull(i) ? Double.NaN : uv.optDouble(i, Double.NaN);
+                if (!Double.isNaN(value)) {
+                    uvValues.add((float) value);
+                    uvLabels.add(times.optString(i, ""));
+                }
+            }
+            series.uvValues = new float[uvValues.size()];
+            series.uvLabels = uvLabels.toArray(new String[uvLabels.size()]);
+            for (int i = 0; i < uvValues.size(); i++) {
+                series.uvValues[i] = uvValues.get(i);
+            }
         }
         series.rawJson = raw;
         return series;
@@ -368,6 +389,9 @@ public final class WeatherRepository {
         data.provider = "open-meteo";
         data.elevation = root.optDouble("elevation", 0.0);
         data.timezone = root.optString("timezone", "");
+        if (root.has("utc_offset_seconds")) {
+            data.utcOffsetSeconds = root.optInt("utc_offset_seconds", 0);
+        }
 
         JSONObject current = root.optJSONObject("current");
         if (current != null) {
@@ -458,6 +482,7 @@ public final class WeatherRepository {
         data.rawJson = raw;
         data.provider = "met-no";
         data.timezone = TimeZone.getDefault().getID();
+        data.utcOffsetSeconds = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000;
         JSONObject geometry = root.optJSONObject("geometry");
         JSONArray coords = geometry == null ? null : geometry.optJSONArray("coordinates");
         data.elevation = coords == null ? Double.NaN : coords.optDouble(2, Double.NaN);

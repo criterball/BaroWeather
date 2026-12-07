@@ -1,0 +1,92 @@
+# Builds the sideloaded Android APK on GitHub's Linux runner (android/build-apk.sh).
+# Signing: the repository secret ANDROID_KEYSTORE_B64 holds android/debug.jks as base64,
+# so the APK installs over the existing app. Without the secret the build still runs
+# but is signed with a throwaway test key (*-testkey.apk, artifact only, never released).
+# - Every push that touches android/ or core/: the APK is kept as a run artifact.
+# - Run it by hand (Actions > Android build > Run workflow) with a release tag,
+#   e.g. v0.4.8, to attach the APK to that release.
+name: Android build
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "core/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the APK to this release tag (leave empty for artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK parts
+        run: |
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Core tests
+        run: cargo test --manifest-path core/Cargo.toml
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/debug.jks"
+            echo "BW_KEYSTORE=$RUNNER_TEMP/debug.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret: signing with a throwaway test key (cannot update the installed app)."
+            echo "BW_KEYSTORE=$RUNNER_TEMP/none.jks" >> "$GITHUB_ENV"
+            echo "BW_ALLOW_TEST_KEY=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK
+        run: bash android/build-apk.sh
+
+      - name: Check for local paths
+        id: pkg
+        run: |
+          apk=$(ls dist/android/baroweather-*.apk | grep -v -E 'baroweather-0\.4\.[0-5]\.apk' | head -1)
+          rm -rf "$RUNNER_TEMP/x" && mkdir "$RUNNER_TEMP/x" && unzip -q "$apk" -d "$RUNNER_TEMP/x"
+          if grep -r -a -l -E '/home/runner|runneradmin|/Users/' "$RUNNER_TEMP/x"; then
+            echo "local path found in the APK" >&2; exit 1
+          fi
+          sha256sum "$apk" | tee "$apk.sha256"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$apk")" >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/debug.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: ${{ steps.pkg.outputs.apk }}
+
+      - name: Attach to release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "${{ steps.pkg.outputs.name }}" in
+            *-testkey.apk) echo "Refusing to release a test-key APK: add the ANDROID_KEYSTORE_B64 secret." >&2; exit 1 ;;
+          esac
+          gh release upload "${{ inputs.release_tag }}" "${{ steps.pkg.outputs.apk }}" --clobber

@@ -91,6 +91,14 @@
     <string name="theme_label">Colour theme</string>
     <string name="orientation_label">Screen orientation</string>
     <string name="pressure_history">PRESSURE HISTORY</string>
+    <string name="uv_history">UV HISTORY</string>
+    <string name="uv_card_title">UV INDEX</string>
+    <string name="uv_history_hint">Tap for the UV history: hourly or daily peaks over 7 days, 30 days or everything.</string>
+    <string name="uv_no_data">No UV data from this weather source.</string>
+    <string name="metric_pressure">PRESSURE</string>
+    <string name="metric_uv">UV</string>
+    <string name="uv_legend">WHO levels · Green: low 0–2 · Yellow: moderate 3–5 · Orange: high 6–7 · Red: very high 8–10 · Violet: extreme 11+. Daily bars show the day\'s peak. Warm dot: symptom entry</string>
+    <string name="uv_loading">Loading UV history…</string>
     <string name="pressure_history_hint">Tap the gauge or pressure value for the long-range histogram</string>
     <string name="hourly_bars">HOURLY</string>
     <string name="daily_bars">DAILY</string>

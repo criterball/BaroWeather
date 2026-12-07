@@ -40,6 +40,7 @@ public final class PressureHistogramView extends View {
     private int unitId = 0;
     private int selected = -1;
     private boolean patternsEnabled;
+    private boolean uvMode;
 
     public PressureHistogramView(Context context) {
         this(context, null);
@@ -93,8 +94,21 @@ public final class PressureHistogramView extends View {
         }
     }
 
+    /** UV mode: 0–11+ scale, WHO colours, guides at 3/6/8/11, values as plain UV index. */
+    public void setUvMode(boolean enabled) {
+        if (uvMode != enabled) {
+            uvMode = enabled;
+            selected = -1;
+            invalidate();
+        }
+    }
+
     /** Renders the current chart, without a tooltip, into a shareable PNG. */
     public File exportPng(File dir) throws IOException {
+        return exportPng(dir, "pressure-chart-");
+    }
+
+    public File exportPng(File dir, String prefix) throws IOException {
         if (getWidth() <= 0 || getHeight() <= 0) {
             throw new IOException("Chart is not ready to export");
         }
@@ -103,7 +117,7 @@ public final class PressureHistogramView extends View {
         }
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",
                 Locale.US).format(new java.util.Date());
-        File file = new File(dir, "pressure-chart-" + stamp + ".png");
+        File file = new File(dir, prefix + stamp + ".png");
         Bitmap bitmap = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(colors.surface);
         Canvas canvas = new Canvas(bitmap);
@@ -137,8 +151,7 @@ public final class PressureHistogramView extends View {
                 if (index != selected) {
                     selected = index;
                     invalidate();
-                    announceForAccessibility(labelAt(index) + ": "
-                            + NativeCore.formatPressureText(values[index], unitId));
+                    announceForAccessibility(labelAt(index) + ": " + valueText(values[index]));
                 }
             }
             return true;
@@ -161,7 +174,8 @@ public final class PressureHistogramView extends View {
             textPaint.setColor(colors.textSecondary);
             textPaint.setTextSize(sp(14));
             textPaint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(getResources().getString(R.string.chart_empty), w / 2f, h / 2f, textPaint);
+            canvas.drawText(getResources().getString(uvMode ? R.string.uv_loading
+                    : R.string.chart_empty), w / 2f, h / 2f, textPaint);
             return;
         }
 
@@ -179,10 +193,15 @@ public final class PressureHistogramView extends View {
             min = Math.min(min, value);
             max = Math.max(max, value);
         }
-        min = Math.min(min, lowHpa) - 2f;
-        max = Math.max(max, highHpa) + 2f;
-        if (max - min < 10f) {
-            max = min + 10f;
+        if (uvMode) {
+            min = 0f;
+            max = Math.max(12f, (float) Math.ceil(max + 1f));
+        } else {
+            min = Math.min(min, lowHpa) - 2f;
+            max = Math.max(max, highHpa) + 2f;
+            if (max - min < 10f) {
+                max = min + 10f;
+            }
         }
 
         gridPaint.setColor(colors.divider);
@@ -197,22 +216,31 @@ public final class PressureHistogramView extends View {
         }
 
         textPaint.setColor(colors.textSecondary);
-        guidePaint.setColor(colors.alert);
-        drawGuide(canvas, lowHpa, "LOW", min, max, left, right, top, bottom);
-        guidePaint.setColor(colors.warm);
-        drawGuide(canvas, highHpa, "HIGH", min, max, left, right, top, bottom);
+        if (uvMode) {
+            float[] levels = { 3f, 6f, 8f, 11f };
+            String[] tags = { "MODERATE 3", "HIGH 6", "VERY HIGH 8", "EXTREME 11" };
+            for (int i = 0; i < levels.length; i++) {
+                guidePaint.setColor(UvLevels.color(levels[i]));
+                drawGuide(canvas, levels[i], tags[i], min, max, left, right, top, bottom);
+            }
+        } else {
+            guidePaint.setColor(colors.alert);
+            drawGuide(canvas, lowHpa, "LOW", min, max, left, right, top, bottom);
+            guidePaint.setColor(colors.warm);
+            drawGuide(canvas, highHpa, "HIGH", min, max, left, right, top, bottom);
+        }
         textPaint.setColor(colors.textSecondary);
 
         float slot = (right - left) / values.length;
         float barWidth = Math.max(1f, slot * 0.86f);
         for (int i = 0; i < values.length; i++) {
             float value = values[i];
-            barPaint.setColor(value < lowHpa ? colors.alert
+            barPaint.setColor(uvMode ? UvLevels.color(value) : value < lowHpa ? colors.alert
                     : value > highHpa ? colors.warm : colors.accent);
             float x = left + i * slot + (slot - barWidth) / 2f;
             float y = yFor(value, min, max, top, bottom);
             canvas.drawRect(x, y, x + barWidth, bottom, barPaint);
-            if (patternsEnabled) {
+            if (patternsEnabled && !uvMode) {
                 drawPattern(canvas, x, y, x + barWidth, bottom, value);
             }
             if (i < symptoms.length && symptoms[i]) {
@@ -285,8 +313,7 @@ public final class PressureHistogramView extends View {
     }
 
     private void drawTooltip(Canvas canvas, int width, float top) {
-        String line1 = labelAt(selected) + "  "
-                + NativeCore.formatPressureText(values[selected], unitId);
+        String line1 = labelAt(selected) + "  " + valueText(values[selected]);
         String line2 = selected < details.length && details[selected] != null
                 ? details[selected] : "";
         if (selected < symptoms.length && symptoms[selected]) {
@@ -316,7 +343,17 @@ public final class PressureHistogramView extends View {
         return bottom - (value - min) / (max - min) * (bottom - top);
     }
 
+    private String valueText(float value) {
+        if (uvMode) {
+            return String.format(Locale.US, "UV %.1f · %s", value, UvLevels.name(value));
+        }
+        return NativeCore.formatPressureText(value, unitId);
+    }
+
     private String axisFormat(float value) {
+        if (uvMode) {
+            return String.format(Locale.US, "%.0f", value);
+        }
         switch (unitId) {
             case 1:
                 return String.format(Locale.US, "%.2f", value * 0.029529983071445);
@@ -328,6 +365,9 @@ public final class PressureHistogramView extends View {
     }
 
     private String unitName() {
+        if (uvMode) {
+            return "UV index";
+        }
         switch (unitId) {
             case 1:
                 return "inHg";

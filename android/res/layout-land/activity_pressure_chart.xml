@@ -8,7 +8,7 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="vertical" android:padding="12dp">
 
-            <TextView style="@style/CardTitle" android:layout_width="match_parent"
+            <TextView android:id="@+id/chart_title" style="@style/CardTitle" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:text="@string/pressure_history"
                 android:textColor="?attr/bwAccent" />
 
@@ -21,6 +21,19 @@
                 android:layout_height="wrap_content" android:text="@string/chart_loading"
                 android:textSize="12sp" android:textColor="?attr/bwTextSecondary"
                 android:layout_marginTop="4dp" />
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/button_metric_pressure" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="38dp"
+                    android:text="@string/metric_pressure" android:textSize="13sp"
+                    android:textColor="?attr/bwTextPrimary" android:background="@drawable/bg_chip" />
+                <Button android:id="@+id/button_metric_uv" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="38dp"
+                    android:text="@string/metric_uv" android:textSize="13sp"
+                    android:textColor="?attr/bwTextPrimary" android:background="@drawable/bg_chip"
+                    android:layout_marginLeft="4dp" />
+            </LinearLayout>
 
             <Button android:id="@+id/button_hourly" android:layout_width="match_parent"
                 android:layout_height="38dp" android:text="@string/hourly_bars"

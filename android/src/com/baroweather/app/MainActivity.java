@@ -703,10 +703,23 @@ public final class MainActivity extends BaseActivity {
             scaleMin = 0;
             scaleMax = 30;
         }
-        for (final WeatherData.Day day : weather.days) {
+        // The data also holds yesterday (past_days=1): start at today's date at the
+        // place, worked out from the clock so an old cached forecast rolls over too.
+        final String placeToday = placeToday(weather);
+        java.util.List<WeatherData.Day> shown = new java.util.ArrayList<>();
+        for (WeatherData.Day d : weather.days) {
+            if (d.time != null && d.time.compareTo(placeToday) >= 0 && shown.size() < 7) {
+                shown.add(d);
+            }
+        }
+        if (shown.isEmpty()) {
+            shown.addAll(weather.days);
+        }
+        for (final WeatherData.Day day : shown) {
             View item = inflater.inflate(R.layout.daily_item, dailyContainer, false);
             ((TextView) item.findViewById(R.id.day_name))
-                    .setText(WeatherRepository.dayName(day.time));
+                    .setText(placeToday.equals(day.time) ? "Today"
+                            : WeatherRepository.dayName(day.time));
             ((ConditionIconView) item.findViewById(R.id.day_icon)).setWeatherCode(day.weatherCode);
             ((TextView) item.findViewById(R.id.day_condition))
                     .setText(NativeCore.condition(day.weatherCode));
@@ -925,6 +938,15 @@ public final class MainActivity extends BaseActivity {
     private static double hourPressure(WeatherData weather, int index, double fallback) {
         WeatherData.Hour hour = hourAt(weather, index);
         return hour == null ? fallback : valid(hour.pressureMsl, fallback);
+    }
+
+    /** Today's date (yyyy-MM-dd) at the forecast place, from the device clock. */
+    private static String placeToday(WeatherData weather) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        if (weather.utcOffsetSeconds != null) {
+            f.setTimeZone(new java.util.SimpleTimeZone(weather.utcOffsetSeconds * 1000, "place"));
+        }
+        return f.format(new java.util.Date());
     }
 
     private static WeatherData.Day findDay(WeatherData weather, String time) {

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="?attr/bwBackground">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingLeft="4dp" android:paddingRight="8dp" android:paddingTop="4dp">
+
+        <TextView android:id="@+id/map_back" android:layout_width="44dp"
+            android:layout_height="44dp" android:gravity="center" android:text="‹"
+            android:textSize="30sp" android:textColor="?attr/bwTextPrimary"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="Back" />
+
+        <TextView android:id="@+id/map_title" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:textSize="16sp" android:textStyle="bold" android:maxLines="1"
+            android:ellipsize="end" android:textColor="?attr/bwTextPrimary"
+            android:text="@string/maps_title" />
+    </LinearLayout>
+
+    <HorizontalScrollView android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:scrollbars="none"
+        android:paddingLeft="8dp" android:paddingRight="8dp">
+        <LinearLayout android:id="@+id/map_tabs" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:orientation="horizontal"
+            android:paddingBottom="6dp" />
+    </HorizontalScrollView>
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.baroweather.app.WeatherMapView android:id="@+id/map_view"
+            android:layout_width="match_parent" android:layout_height="match_parent" />
+
+        <LinearLayout android:id="@+id/map_status_box" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:background="@drawable/bg_card" android:visibility="gone">
+            <ProgressBar android:id="@+id/map_status_spinner" android:layout_width="24dp"
+                android:layout_height="24dp" android:indeterminate="true" />
+            <TextView android:id="@+id/map_status" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginLeft="10dp"
+                android:textSize="13sp" android:textColor="?attr/bwTextPrimary"
+                android:maxWidth="280dp" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/map_info" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_gravity="top"
+            android:layout_margin="8dp" android:orientation="vertical"
+            android:background="@drawable/bg_card" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="horizontal">
+                <TextView android:id="@+id/map_info_text" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1"
+                    android:textSize="13sp" android:textColor="?attr/bwTextPrimary"
+                    android:lineSpacingExtra="2dp" />
+                <TextView android:id="@+id/map_info_close" android:layout_width="36dp"
+                    android:layout_height="36dp" android:gravity="center" android:text="✕"
+                    android:textSize="16sp" android:textColor="?attr/bwTextSecondary"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:contentDescription="Close" />
+            </LinearLayout>
+            <TextView android:id="@+id/map_info_open" style="@style/ChipText"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:text="@string/maps_forecast_here"
+                android:textColor="?attr/bwAccent" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingLeft="8dp" android:paddingRight="12dp" android:paddingTop="6dp">
+
+        <TextView android:id="@+id/map_play" android:layout_width="48dp"
+            android:layout_height="44dp" android:gravity="center" android:text="▶"
+            android:textSize="20sp" android:textColor="?attr/bwAccent"
+            android:background="@drawable/bg_chip" android:contentDescription="Play" />
+
+        <SeekBar android:id="@+id/map_seek" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" />
+
+        <TextView android:id="@+id/map_time" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:minWidth="120dp"
+            android:gravity="right" android:textSize="14sp" android:textStyle="bold"
+            android:textColor="?attr/bwTextPrimary" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingBottom="6dp">
+        <TextView android:id="@+id/map_source" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:textSize="11sp" android:textColor="?attr/bwTextSecondary" />
+        <TextView android:id="@+id/map_variant" style="@style/ChipText"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="?attr/bwTextPrimary" android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

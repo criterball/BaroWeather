@@ -22,6 +22,11 @@ public final class AlertBannerView extends LinearLayout {
     private final View.OnClickListener externalWhy;
     private final View.OnClickListener externalAck;
     private final ThemeColors colors;
+    private final TextView notice;
+    private String noticeText;
+    private int noticeColor;
+    private View.OnClickListener noticeClick;
+    private boolean warningShown;
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -59,6 +64,13 @@ public final class AlertBannerView extends LinearLayout {
         message.setTextSize(12f);
         message.setTextColor(0xFFFFFFFF);
         texts.addView(message, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        notice = new TextView(context);
+        notice.setTextSize(13f);
+        notice.setTypeface(notice.getTypeface(), android.graphics.Typeface.BOLD);
+        notice.setTextColor(0xFFFFFFFF);
+        notice.setVisibility(GONE);
+        texts.addView(notice, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         whyButton = new Button(context);
         whyButton.setText(R.string.why);
@@ -123,11 +135,46 @@ public final class AlertBannerView extends LinearLayout {
             ackButton.setVisibility(GONE);
             setContentDescription(text + ". " + valueText);
         }
+        warningShown = showWarning;
+        applyNotice();
         if (onWhy != null) {
             whyButton.setOnClickListener(onWhy);
         }
         if (onAck != null) {
             ackButton.setOnClickListener(onAck);
         }
+    }
+
+    /**
+     * A short extra line in the banner (rain soon, official warnings). Null clears it.
+     * In the compact strip it also tints the strip so it stands out.
+     */
+    public void setNotice(String text, int color, View.OnClickListener onClick) {
+        noticeText = text;
+        noticeColor = color;
+        noticeClick = onClick;
+        applyNotice();
+    }
+
+    private void applyNotice() {
+        boolean has = noticeText != null && noticeText.length() > 0;
+        notice.setVisibility(has ? VISIBLE : GONE);
+        notice.setText(has ? noticeText : "");
+        setOnClickListener(has ? noticeClick : null);
+        setClickable(has && noticeClick != null);
+        if (!has) {
+            return;
+        }
+        if (!warningShown) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(noticeColor);
+            setBackground(bg);
+            title.setTextColor(0xFFFFFFFF);
+            notice.setTextColor(0xFFFFFFFF);
+            setPadding(dp(12), dp(6), dp(12), dp(6));
+        } else {
+            notice.setTextColor(0xFFFFFFFF);
+        }
+        setContentDescription(getContentDescription() + ". " + noticeText);
     }
 }

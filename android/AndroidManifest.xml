@@ -56,6 +56,20 @@
             android:screenOrientation="unspecified" />
 
         <activity
+            android:name=".MapActivity"
+            android:exported="false"
+            android:label="@string/maps_title"
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="unspecified" />
+
+        <activity
+            android:name=".TempActivity"
+            android:exported="false"
+            android:label="@string/temp_title"
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="unspecified" />
+
+        <activity
             android:name=".SymptomActivity"
             android:exported="false"
             android:label="@string/symptom_title"

@@ -8,8 +8,8 @@
 # a throwaway key; that APK is named *-testkey.apk and cannot update an installed app.
 set -euo pipefail
 
-VERSION_CODE=11
-VERSION_NAME=0.4.10
+VERSION_CODE=12
+VERSION_NAME=0.5.0
 
 project="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$project")"
@@ -55,6 +55,7 @@ rm -rf "$build"
 mkdir -p "$build/gen" "$build/classes" "$build/native"
 "$build_tools/aapt2" compile --dir "$project/res" -o "$build/compiled.flata"
 "$build_tools/aapt2" link -o "$build/base.apk" -I "$android_jar" \
+  -A "$project/assets" \
   --manifest "$project/AndroidManifest.xml" --java "$build/gen" \
   --min-sdk-version 21 --target-sdk-version 35 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" "$build/compiled.flata"

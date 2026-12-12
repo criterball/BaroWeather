@@ -53,7 +53,28 @@ GitHub Actions, `.github/workflows/windows.yml`); details in
 (UV now, WHO level and advice, today's peak and UV 3+ hours, hourly bars) and a
 Pressure / UV switch on the history page (hourly or daily-peak bars over 7, 30
 or all days). 0.4.7 adds the full date and time at the place under its name.
-The Android app is unchanged (0.4.5).
+Android 0.4.8 brought the same UV card and history to Android.
+
+**Android 0.5.0:** weather maps and more, without changing the main screen
+layout. A new **Weather maps** row under Details opens:
+
+- **Baro**: forecast sea-level pressure with isobars every 4 hPa and H / L
+  centres, 4 days ahead in 3-hour steps, with a time slider and play button.
+- **Wind**: moving wind streaks over wind-speed colours (arrows when
+  reduce-motion is on).
+- **Sat**: the Himawari-9 satellite picture (infrared day and night, or
+  visible light by day), last 3 hours.
+- **Rain**: rain radar for the last 2 hours, within 3000 km of the place.
+- **Temp**: an hourly temperature, feels-like and rain-chance graph; drag to
+  scroll, pinch or double-tap to zoom.
+
+Pinch to zoom the maps; tap a point for its values and a 24-hour outlook, and
+"Show forecast here" to load that spot. The top bar now also shows **rain
+starting soon** (15-minute forecast) and, in Australia, **Bureau of Meteorology
+warnings** for the state (tap for the list). Details gains **Air quality**
+(PM2.5, Australian categories) and **Moon** (phase, rise and set). 0.4.9 made
+the 7-day forecast start at today; 0.4.10 keeps every screen clear of the status
+bar and navigation keys on Android 15 and later.
 
 ## Highlights
 
@@ -192,6 +213,14 @@ the end of `FEATURE_BACKLOG.md`.
 - macOS version (`macos/`): built with Claude Code, reusing the same Rust core.
 - Windows version (`windows/`): built with Claude Code from the macOS version,
   reusing the same Rust core.
-- Weather data: [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and
-  [MET Norway](https://api.met.no) Locationforecast (CC BY 4.0).
+- Android 0.4.9 and later (maps, rain soon, warnings, air quality, moon, temperature
+  graph): built with Claude Code.
+- Weather data: [Open-Meteo](https://open-meteo.com) forecast and air-quality APIs
+  (CC BY 4.0) and [MET Norway](https://api.met.no) Locationforecast and Sunrise
+  (CC BY 4.0).
+- Satellite pictures: Himawari-9 (JMA) via [NASA GIBS](https://earthdata.nasa.gov/gibs).
+- Rain radar: [RainViewer](https://www.rainviewer.com).
+- Warnings: Bureau of Meteorology public warning feeds, © Commonwealth of Australia;
+  each device reads its state's feed for personal use and links to the Bureau's pages.
+- Map outlines: [Natural Earth](https://www.naturalearthdata.com) 1:50m land (public domain).
 

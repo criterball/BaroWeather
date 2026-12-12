@@ -38,6 +38,10 @@ public final class MainActivity extends BaseActivity {
     private static final int REQUEST_NOTIFICATIONS = 303;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService extrasExecutor = Executors.newSingleThreadExecutor();
+    private Extras extras;
+    private boolean extrasLoading;
+    private String extrasKey = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private SettingsStore store;
@@ -182,6 +186,7 @@ public final class MainActivity extends BaseActivity {
                 fetchWeather();
             }
         });
+        setupMapButtons();
         View.OnClickListener openHistory = new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -227,6 +232,25 @@ public final class MainActivity extends BaseActivity {
             }
         }
         fetchWeather();
+        openFromIntent();
+    }
+
+    /** Test/shortcut hook: "open" extra = map:0..4 or temp (used by adb tests). */
+    private void openFromIntent() {
+        String open = getIntent().getStringExtra("open");
+        if (open == null) {
+            return;
+        }
+        if (open.startsWith("map:")) {
+            try {
+                Intent intent = new Intent(this, MapActivity.class);
+                intent.putExtra(MapActivity.EXTRA_MODE, Integer.parseInt(open.substring(4)));
+                startActivityForResult(intent, REQUEST_SEARCH);
+            } catch (NumberFormatException ignored) {
+            }
+        } else if (open.equals("temp")) {
+            startActivity(new Intent(this, TempActivity.class));
+        }
     }
 
     @Override
@@ -350,6 +374,7 @@ public final class MainActivity extends BaseActivity {
                             data = fresh;
                             showingCache = false;
                             render(data, false);
+                            loadExtras(true);
                         }
                     });
                 } catch (final Exception error) {
@@ -504,6 +529,8 @@ public final class MainActivity extends BaseActivity {
                         render(data, showingCache);
                     }
                 });
+        applyExtrasNotice();
+        loadExtras(false);
 
         placeName.setText(weather.placeName);
         updatePlaceTime();
@@ -792,6 +819,16 @@ public final class MainActivity extends BaseActivity {
                 Double.isNaN(now.surfacePressure) ? "—"
                         : NativeCore.formatPressureText(now.surfacePressure,
                                 store.getPressureUnit()));
+        if (extras != null && !Double.isNaN(extras.pm25)) {
+            addDetail("Air quality", Extras.airCategory(extras.pm25)
+                    + String.format(Locale.US, " · PM2.5 %.0f µg/m³", extras.pm25));
+        }
+        double phase = extras != null ? extras.moonPhase : Extras.moonPhaseNow();
+        StringBuilder moon = new StringBuilder(Extras.moonName(phase))
+                .append(" ").append(Extras.moonLit(phase)).append("%");
+        if (extras != null && extras.moonrise != null) moon.append(" · rise ").append(extras.moonrise);
+        if (extras != null && extras.moonset != null) moon.append(" · set ").append(extras.moonset);
+        addDetail("Moon", moon.toString());
         addDetail(getString(R.string.data_source), "met-no".equals(weather.provider)
                 ? getString(R.string.provider_met_no) : getString(R.string.provider_open_meteo));
         addDetail("Coordinates", String.format(Locale.US, "%.3f, %.3f",
@@ -947,6 +984,137 @@ public final class MainActivity extends BaseActivity {
             f.setTimeZone(new java.util.SimpleTimeZone(weather.utcOffsetSeconds * 1000, "place"));
         }
         return f.format(new java.util.Date());
+    }
+
+    /** Rain-soon note, official warnings, air quality and moon; at most every 10 minutes. */
+    private void loadExtras(boolean force) {
+        final double lat = store.getLat();
+        final double lon = store.getLon();
+        String key = String.format(Locale.US, "%.3f,%.3f", lat, lon);
+        boolean fresh = extras != null && key.equals(extrasKey)
+                && System.currentTimeMillis() - extras.fetchedAt < 10 * 60 * 1000L;
+        if (extrasLoading || (fresh && !force)) {
+            return;
+        }
+        if (!key.equals(extrasKey)) {
+            extras = null;
+        }
+        extrasLoading = true;
+        final String requestKey = key;
+        final int offset = data != null && data.utcOffsetSeconds != null ? data.utcOffsetSeconds
+                : java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000;
+        extrasExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Extras loaded = Extras.fetch(lat, lon, offset);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        extrasLoading = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        extras = loaded;
+                        extrasKey = requestKey;
+                        if (data != null) {
+                            render(data, showingCache);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void applyExtrasNotice() {
+        String place = String.format(Locale.US, "%.3f,%.3f", store.getLat(), store.getLon());
+        if (extras == null || !place.equals(extrasKey)) {
+            banner.setNotice(null, 0, null);
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        if (!extras.warnings.isEmpty()) {
+            text.append("⚠ ").append(extras.warnings.get(0)[0]);
+            if (extras.warnings.size() > 1) {
+                text.append("  +").append(extras.warnings.size() - 1).append(" more");
+            }
+        }
+        if (extras.rainNote != null) {
+            if (text.length() > 0) text.append("\n");
+            text.append("☂ ").append(extras.rainNote);
+        }
+        if (text.length() == 0) {
+            banner.setNotice(null, 0, null);
+            return;
+        }
+        int color = !extras.warnings.isEmpty() ? 0xFFB45309 : 0xFF1E5BB8;
+        banner.setNotice(text.toString(), color, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showExtrasDialog();
+            }
+        });
+    }
+
+    private void showExtrasDialog() {
+        if (extras == null) return;
+        final List<String[]> rows = new java.util.ArrayList<>();
+        if (extras.rainNote != null) {
+            rows.add(new String[] {"☂ " + extras.rainNote + "\n" + extras.rainDetail, ""});
+        }
+        for (String[] w : extras.warnings) {
+            rows.add(new String[] {"⚠ " + w[0] + "  ›", w[1]});
+        }
+        String[] labels = new String[rows.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = rows.get(i)[0];
+        String title = extras.warnings.isEmpty() ? "Rain soon"
+                : "Bureau of Meteorology warnings · " + extras.warningsState;
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        String link = rows.get(which)[1];
+                        if (link != null && link.length() > 0) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(link)));
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                })
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    /** Icon row under Details: weather maps and the temperature graph. */
+    private void setupMapButtons() {
+        int[] ids = {R.id.map_btn_baro, R.id.map_btn_wind, R.id.map_btn_sat, R.id.map_btn_rain};
+        int[] modes = {WeatherMapView.MODE_BARO, WeatherMapView.MODE_WIND,
+                WeatherMapView.MODE_SAT, WeatherMapView.MODE_RAIN};
+        for (int i = 0; i < ids.length; i++) {
+            final int mode = modes[i];
+            View button = findViewById(ids[i]);
+            if (button == null) {
+                continue;
+            }
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent intent = new Intent(MainActivity.this, MapActivity.class);
+                    intent.putExtra(MapActivity.EXTRA_MODE, mode);
+                    // "Show forecast here" on the map returns like a search result.
+                    startActivityForResult(intent, REQUEST_SEARCH);
+                }
+            });
+        }
+        View temp = findViewById(R.id.map_btn_temp);
+        if (temp != null) {
+            temp.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this, TempActivity.class));
+                }
+            });
+        }
     }
 
     private static WeatherData.Day findDay(WeatherData weather, String time) {

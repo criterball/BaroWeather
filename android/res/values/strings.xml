@@ -138,4 +138,8 @@
     <string name="widget_description">Current sea-level pressure and warning colour</string>
     <string name="widget_empty">Open BaroWeather for pressure</string>
     <string name="export_title">Share pressure history</string>
+    <string name="maps_title">Weather maps</string>
+    <string name="maps_title_caps">WEATHER MAPS</string>
+    <string name="maps_forecast_here">Show forecast here</string>
+    <string name="temp_title">Temperature</string>
 </resources>

@@ -27,6 +27,7 @@
             <include layout="@layout/hourly_section" />
             <include layout="@layout/daily_section" />
             <include layout="@layout/details_section" />
+            <include layout="@layout/maps_strip" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -8,8 +8,8 @@
 # a throwaway key; that APK is named *-testkey.apk and cannot update an installed app.
 set -euo pipefail
 
-VERSION_CODE=10
-VERSION_NAME=0.4.9
+VERSION_CODE=11
+VERSION_NAME=0.4.10
 
 project="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$project")"

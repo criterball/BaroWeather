@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
 
 /**
  * Applies the saved theme, font scale and orientation preference to every
@@ -30,6 +33,42 @@ public abstract class BaseActivity extends Activity {
         setTheme(ThemeResolver.styleFor(settings.getTheme()));
         super.onCreate(savedInstanceState);
         applyOrientation();
+    }
+
+    /**
+     * Android 15+ draws apps edge to edge (behind the status bar and the
+     * navigation strip). Pad the content by the system bars and any camera
+     * cutout so nothing sits under the clock, signal icons or nav keys.
+     */
+    @Override
+    public void onContentChanged() {
+        super.onContentChanged();
+        View content = findViewById(android.R.id.content);
+        if (content == null) {
+            return;
+        }
+        content.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int left, top, right, bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    left = bars.left;
+                    top = bars.top;
+                    right = bars.right;
+                    bottom = bars.bottom;
+                } else {
+                    left = insets.getSystemWindowInsetLeft();
+                    top = insets.getSystemWindowInsetTop();
+                    right = insets.getSystemWindowInsetRight();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                v.setPadding(left, top, right, bottom);
+                return insets;
+            }
+        });
+        content.requestApplyInsets();
     }
 
     @Override

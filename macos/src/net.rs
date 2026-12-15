@@ -9,9 +9,9 @@ use std::time::Duration;
 const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast";
 const GEO_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const METNO_URL: &str = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
-const APP_UA: &str = concat!("BaroWeather/", env!("CARGO_PKG_VERSION"), " (macOS app)");
+pub(crate) const APP_UA: &str = concat!("BaroWeather/", env!("CARGO_PKG_VERSION"), " (macOS app)");
 /// MET Norway requires an identifying User-Agent with a contact/site.
-const METNO_UA: &str = concat!("BaroWeather/", env!("CARGO_PKG_VERSION"), " github.com/criterball/BaroWeather");
+pub(crate) const METNO_UA: &str = concat!("BaroWeather/", env!("CARGO_PKG_VERSION"), " github.com/criterball/BaroWeather");
 const NORDIC_MIN_CACHE: i64 = 30 * 60;
 const GLOBAL_MIN_CACHE: i64 = 3 * 60 * 60;
 
@@ -47,6 +47,16 @@ fn get(url: &str, ua: &str, if_modified_since: i64) -> Result<Http, String> {
     let last_modified = http_date(r.headers().get("Last-Modified"));
     let body = if status == 304 { String::new() } else { r.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())? };
     Ok(Http { status, body, expires, last_modified })
+}
+
+/// Plain GET for the dashboard extras (JSON or the BoM RSS feed); 2xx only.
+pub(crate) fn get_text(url: &str, ua: &str) -> Result<String, String> {
+    let mut r = agent().get(url).header("User-Agent", ua).call().map_err(|e| format!("Network error: {e}"))?;
+    let status = r.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}"));
+    }
+    r.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())
 }
 
 fn cache_key(lat: f64, lon: f64) -> String {

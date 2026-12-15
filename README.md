@@ -39,8 +39,8 @@ See `VERIFICATION.md` for the build and verification results.
 
 **macOS version:** a native Mac app (Apple Silicon + Intel) now lives in
 `macos/`, sharing the same Rust core. Download
-`dist/macos/BaroWeather-0.4.7-macos-universal.dmg` (also attached to the
-v0.4.7 release); details in
+`dist/macos/BaroWeather-0.5.0-macos-universal.dmg` (also attached to the
+GitHub release); details in
 [`macos/README.md`](macos/README.md).
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
@@ -54,6 +54,11 @@ GitHub Actions, `.github/workflows/windows.yml`); details in
 Pressure / UV switch on the history page (hourly or daily-peak bars over 7, 30
 or all days). 0.4.7 adds the full date and time at the place under its name.
 Android 0.4.8 brought the same UV card and history to Android.
+
+**macOS 0.5.0:** catches up with Android 0.5.0: weather maps (Baro, Wind, Sat,
+Rain with time slider and Play), rain-soon note, Bureau of Meteorology warnings
+in Australia, air quality, moon, the temperature graph, and the 7-day list
+rolling over at midnight.
 
 **Android 0.5.0:** weather maps and more, without changing the main screen
 layout. A new **Weather maps** row under Details opens:

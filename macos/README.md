@@ -11,7 +11,7 @@ weather-code text, so the Mac and Android apps always reach the same verdict.
 
 ## Download
 
-`dist/macos/BaroWeather-0.4.7-macos-universal.dmg` (also on the v0.4.7 release
+`dist/macos/BaroWeather-0.5.0-macos-universal.dmg` (also on the GitHub release
 page) — one app for Apple Silicon and Intel Macs (macOS 11 or newer). Open the
 .dmg and drag `BaroWeather` onto `Applications`. It is ad-hoc signed, not
 notarized: the first time, right-click the app and choose **Open** (on macOS 15
@@ -45,6 +45,29 @@ layout (single column when the window is narrow):
 ![UV history](../docs/screenshots/macos-uv-history.png)
 
 *UV history, 30 days, sample location (Cape Town, southern summer).*
+- From Android 0.5.0 (macOS 0.5.0):
+  - **Rain soon** under the pressure banner, from the 15-minute forecast ("Light
+    rain likely in about 30 min", "Moderate rain now, easing in about 45 min").
+  - **Official warnings** in Australia: the Bureau of Meteorology's land warnings
+    for the state (amber strip; click for the list with links).
+  - **Air quality** (PM2.5, Australian categories) and **Moon** (phase, share lit,
+    moonrise and moonset from MET Norway) in Details.
+  - **Weather maps** (Weather maps & graphs card under Details): **Baro**
+    (shaded sea-level pressure, isobars every 4 hPa, H/L centres), **Wind**
+    (moving streaks; arrows with Reduce motion), **Sat** (Himawari-9 visible or
+    infrared via NASA GIBS, Asia–Pacific) and **Rain** (RainViewer radar, last
+    2 hours, within 3000 km of the place). Time slider and Play (forecast: 4
+    days, 3-hourly, one Open-Meteo request for 513 points, cached for an hour);
+    drag or scroll to move, pinch, ⌘-scroll or double-click to zoom; click a
+    point for its values and a 24 h outlook, or load its full forecast. Land
+    outlines: Natural Earth 1:50m (public domain).
+  - **Temperature graph**, in a set with the pressure and UV history (History ›
+    Pressure | UV | Temperature, or the card under Details): hourly temperature,
+    feels-like and chance of rain for the coming week. It opens showing the
+    whole week; drag or scroll to move, pinch, ⌘-scroll, double-click or the
+    buttons to zoom, hover for values.
+  - The 7-day list starts at today by the clock at the place, so an old saved
+    forecast rolls over at midnight.
 - Starred favorites page and chip strip, place search, private symptom log.
 - Settings: units, thresholds and trend sensitivity, banner and notifications,
   100–200 % text size, all seven themes, chart patterns, reduce motion.

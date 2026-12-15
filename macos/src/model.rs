@@ -474,7 +474,14 @@ pub fn now_index(d: &WeatherData) -> usize {
 
 /// Index of today's entry in `days`: the date of the current reading (Android `findDay`).
 /// Open-Meteo is asked for `past_days=1`, so `days[0]` is yesterday, not today.
+/// Today is worked out from the clock at the place (as Android 0.4.9), so an old saved
+/// forecast rolls over at midnight; the date of the reading is the fallback.
 pub fn today_index(d: &WeatherData) -> usize {
+    let offset = d.utc_offset.unwrap_or_else(|| chrono::Local::now().offset().local_minus_utc());
+    let clock = (chrono::Utc::now() + chrono::Duration::seconds(offset as i64)).format("%Y-%m-%d").to_string();
+    if let Some(i) = d.days.iter().position(|day| day.time.get(..10) == Some(clock.as_str())) {
+        return i;
+    }
     let Some(date) = d.current.time.get(..10) else { return 0 };
     d.days.iter().position(|day| day.time.get(..10) == Some(date)).unwrap_or(0)
 }

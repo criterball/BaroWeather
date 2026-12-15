@@ -2,11 +2,14 @@
 //! single column when narrow), history, favorites, search, symptoms, settings.
 
 use crate::draw;
+use crate::extras::{self, Extras};
 use crate::fmt;
 use crate::history::{self, HistState, Metric, Window};
+use crate::maps::{self, MapState};
 use crate::model::{self, Evaluation, Series, WeatherData};
 use crate::net;
 use crate::store::{self, Place, Settings, Symptom, SYMPTOM_TAGS};
+use crate::tempgraph::{self, TempView};
 use crate::theme::{self, Palette};
 use baroweather_core::pressure::AlertLevel;
 use baroweather_core::weather;
@@ -17,6 +20,8 @@ use std::time::{Duration, Instant};
 
 const AUTO_REFRESH: Duration = Duration::from_secs(30 * 60);
 const ACK_SECONDS: i64 = 60 * 60;
+/// Rain-soon note, warnings, air quality and moon: at most every 10 minutes (as on Android).
+const EXTRAS_EVERY: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -26,12 +31,15 @@ enum Page {
     Search,
     Symptoms,
     Settings,
+    Temp,
+    Map,
 }
 
 enum Msg {
     Weather(Place, Result<WeatherData, String>),
     Series(Place, Result<Series, String>),
     Search(Result<Vec<Place>, String>),
+    Extras(Place, Extras),
 }
 
 struct Shot {
@@ -65,6 +73,12 @@ pub struct App {
     chart_rect: Option<Rect>,
     shot: Option<Shot>,
     applied_theme: Option<usize>,
+    /// Extras for this place and when they were fetched.
+    extras: Option<(Place, Extras, Instant)>,
+    extras_loading: bool,
+    extras_dialog: bool,
+    temp_view: TempView,
+    map: Option<MapState>,
 }
 
 impl App {
@@ -98,6 +112,11 @@ impl App {
             chart_rect: None,
             shot: std::env::var_os("BAROWEATHER_SCREENSHOT").map(|p| Shot { path: p.into(), frames: 0, requested: false }),
             applied_theme: None,
+            extras: None,
+            extras_loading: false,
+            extras_dialog: false,
+            temp_view: TempView::default(),
+            map: None,
             s,
         };
         app.refresh();
@@ -131,6 +150,28 @@ impl App {
         self.jobs.push(rx);
     }
 
+    /// The rain-soon note, warnings, air quality and moon for the current place.
+    fn load_extras(&mut self, force: bool) {
+        let p = self.s.place.clone();
+        let fresh = self.extras.as_ref().is_some_and(|(q, _, t)| q.same_spot(&p) && t.elapsed() < EXTRAS_EVERY);
+        if self.extras_loading || (fresh && !force) {
+            return;
+        }
+        let offset = self.data.as_ref().and_then(|d| d.utc_offset).unwrap_or_else(|| chrono::Local::now().offset().local_minus_utc());
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let e = extras::fetch(p.latitude, p.longitude, offset);
+            let _ = tx.send(Msg::Extras(p, e));
+        });
+        self.jobs.push(rx);
+        self.extras_loading = true;
+    }
+
+    /// Extras only when they belong to the place shown.
+    fn extras_here(&self) -> Option<&Extras> {
+        self.extras.as_ref().filter(|(p, _, _)| p.same_spot(&self.s.place)).map(|(_, e, _)| e)
+    }
+
     fn search(&mut self) {
         let (tx, rx) = channel();
         let q = self.search_q.clone();
@@ -148,6 +189,9 @@ impl App {
         self.series = None;
         self.sel_hour = None;
         self.sel_day = None;
+        self.extras = None;
+        self.temp_view = TempView::default();
+        self.map = None;
         self.page = Page::Dashboard;
         self.refresh();
     }
@@ -175,6 +219,12 @@ impl App {
                     Ok(sr) => self.series = Some((p, sr)),
                     Err(e) => self.status = Some(format!("History unavailable: {e}")),
                 },
+                Some(Msg::Extras(p, e)) => {
+                    self.extras_loading = false;
+                    if p.same_spot(&self.s.place) {
+                        self.extras = Some((p, e, Instant::now()));
+                    }
+                }
                 Some(Msg::Search(r)) => match r {
                     Ok(v) => {
                         if v.is_empty() {
@@ -206,6 +256,7 @@ impl App {
         self.save();
         self.eval = Some(e);
         self.data = Some(d);
+        self.load_extras(false);
     }
 }
 
@@ -262,6 +313,8 @@ fn detail_help(k: &str) -> &'static str {
         "Coordinates" => "Latitude, longitude of the selected place",
         "Elevation" => "Height above sea level used by the weather model",
         "Data source" => "Open-Meteo was unavailable, so this forecast comes from MET Norway",
+        "Air quality" => "Fine particles (PM2.5) now, from Open-Meteo air quality. Australian categories: Good below 25, Fair 25–50, Poor 50–100, Very poor 100–300, Extremely poor 300+ µg/m³",
+        "Moon" => "Moon phase and how much of it is lit; moonrise and moonset today at this place (MET Norway)",
         _ => "",
     }
 }
@@ -298,6 +351,9 @@ impl eframe::App for App {
             });
         }
         egui::TopBottomPanel::top("banner").frame(egui::Frame::new()).show(ctx, |ui| self.banner(ui));
+        if self.extras_here().is_some_and(|e| e.rain_note.is_some() || !e.warnings.is_empty()) {
+            egui::TopBottomPanel::top("notice").frame(egui::Frame::new()).show(ctx, |ui| self.notice(ui));
+        }
         let starred: Vec<Place> = self.s.places.iter().filter(|p| p.starred).cloned().collect();
         if !starred.is_empty() && self.page == Page::Dashboard {
             egui::TopBottomPanel::top("chips").frame(egui::Frame::new().fill(c.background).inner_margin(egui::Margin::symmetric(14, 6))).show(ctx, |ui| {
@@ -328,8 +384,11 @@ impl eframe::App for App {
             Page::Search => self.search_page(ui),
             Page::Symptoms => self.symptoms_page(ui),
             Page::Settings => self.settings_page(ui),
+            Page::Temp => self.temp_page(ui),
+            Page::Map => self.map_page(ui),
         });
         self.why_dialog(ctx);
+        self.extras_dialog(ctx);
     }
 }
 
@@ -353,7 +412,7 @@ impl App {
                 if ui.selectable_label(self.page == Page::Symptoms, "Symptoms").on_hover_text("Private symptom log, saved with the pressure at the time").clicked() {
                     self.page = Page::Symptoms;
                 }
-                if ui.selectable_label(self.page == Page::History, "History").on_hover_text("Long-range pressure and UV charts").clicked() {
+                if ui.selectable_label(self.page == Page::History, "History").on_hover_text("Long-range pressure and UV charts, and the temperature forecast").clicked() {
                     self.open_history(self.hist.metric);
                 }
                 if ui.selectable_label(self.page == Page::Favorites, "★ Favorites").on_hover_text("Starred places — also shown as chips under the toolbar").clicked() {
@@ -361,6 +420,7 @@ impl App {
                 }
                 if ui.add_enabled(self.jobs.is_empty(), egui::Button::new("⟳ Refresh")).on_hover_text("Fetch the latest forecast now (it also refreshes every 30 minutes)").clicked() {
                     self.refresh();
+                    self.load_extras(true);
                 }
             });
         });
@@ -456,6 +516,69 @@ impl App {
         }
     }
 
+    /// Strip under the pressure banner: official warnings (amber) and rain soon (blue).
+    fn notice(&mut self, ui: &mut egui::Ui) {
+        let Some(e) = self.extras_here() else { return };
+        let mut lines = Vec::new();
+        if let Some((first, _)) = e.warnings.first() {
+            let more = if e.warnings.len() > 1 { format!("  +{} more", e.warnings.len() - 1) } else { String::new() };
+            lines.push(format!("⚠ {first}{more}"));
+        }
+        if let Some(r) = &e.rain_note {
+            lines.push(format!("☂ {r}"));
+        }
+        let col = if e.warnings.is_empty() { Color32::from_rgb(0x1E, 0x5B, 0xB8) } else { Color32::from_rgb(0xB4, 0x53, 0x09) };
+        let tip_text = if e.warnings.is_empty() {
+            "Rain expected soon at this place, from the 15-minute forecast. Click for the next 2 hours."
+        } else {
+            "Current Bureau of Meteorology warnings for this state (land warnings only). Click for the list and links."
+        };
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0 + 20.0 * lines.len() as f32), Sense::click());
+        ui.painter().rect_filled(rect, 0.0_f32, col);
+        for (i, l) in lines.iter().enumerate() {
+            ui.painter().text(rect.left_top() + vec2(14.0, 4.0 + 20.0 * i as f32), Align2::LEFT_TOP, l, FontId::proportional(13.5), Color32::WHITE);
+        }
+        if resp.on_hover_text(tip_text).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.extras_dialog = true;
+        }
+    }
+
+    fn extras_dialog(&mut self, ctx: &egui::Context) {
+        if !self.extras_dialog {
+            return;
+        }
+        let Some(e) = self.extras_here().cloned() else {
+            self.extras_dialog = false;
+            return;
+        };
+        let mut close = false;
+        egui::Modal::new(egui::Id::new("extras")).show(ctx, |ui| {
+            ui.set_width(520.0);
+            ui.heading(match &e.warnings_state {
+                Some(st) if !e.warnings.is_empty() => format!("Bureau of Meteorology warnings · {st}"),
+                _ => "Rain soon".into(),
+            });
+            ui.add_space(6.0);
+            if let Some(r) = &e.rain_note {
+                ui.label(RichText::new(format!("☂ {r}")).strong());
+                ui.label(RichText::new(&e.rain_detail).monospace().size(12.5));
+                ui.add_space(6.0);
+            }
+            for (title, link) in &e.warnings {
+                if link.is_empty() {
+                    ui.label(format!("⚠ {title}"));
+                } else {
+                    ui.hyperlink_to(format!("⚠ {title}"), link).on_hover_text("Open the warning on the Bureau of Meteorology website");
+                }
+            }
+            ui.add_space(8.0);
+            close = ui.button("Close").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+        });
+        if close {
+            self.extras_dialog = false;
+        }
+    }
+
     fn dashboard(&mut self, ui: &mut egui::Ui) {
         let c = self.pal;
         if self.data.is_none() {
@@ -491,11 +614,16 @@ impl App {
                 });
                 ui.add_space(12.0);
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), h), Layout::top_down(Align::Min), |ui| {
+                    let to_bottom = self.shot.is_some() && std::env::var("BAROWEATHER_PAGE").as_deref() == Ok("dash-bottom");
                     egui::ScrollArea::vertical().id_salt("right").show(ui, |ui| {
                         self.hourly(ui);
                         self.daily(ui);
                         self.details(ui, 4);
+                        self.graphs(ui);
                         self.footer(ui);
+                        if to_bottom {
+                            ui.scroll_to_cursor(Some(Align::BOTTOM));
+                        }
                     });
                 });
             });
@@ -508,6 +636,7 @@ impl App {
                 self.hourly(ui);
                 self.daily(ui);
                 self.details(ui, 2);
+                self.graphs(ui);
                 self.footer(ui);
             });
         }
@@ -881,6 +1010,21 @@ impl App {
             ("Coordinates", format!("{:.3}, {:.3}", s.place.latitude, s.place.longitude)),
             ("Elevation", if d.elevation.is_nan() { "—".into() } else { format!("{:.0} m", d.elevation) }),
         ];
+        if let Some(x) = self.extras_here() {
+            if !x.pm25.is_nan() {
+                items.push(("Air quality", format!("{} · PM2.5 {:.0} µg/m³", extras::air_category(x.pm25), x.pm25)));
+            }
+        }
+        let ex = self.extras_here();
+        let phase = ex.map(|x| x.moon_phase).unwrap_or_else(extras::moon_phase_now);
+        let mut moon = format!("{} {}%", extras::moon_name(phase), extras::moon_lit(phase));
+        if let Some(r) = ex.and_then(|x| x.moonrise.as_ref()) {
+            moon.push_str(&format!(" · rise {r}"));
+        }
+        if let Some(t) = ex.and_then(|x| x.moonset.as_ref()) {
+            moon.push_str(&format!(" · set {t}"));
+        }
+        items.push(("Moon", moon));
         if d.provider == "met-no" {
             items.push(("Data source", "MET Norway".into()));
         }
@@ -901,6 +1045,113 @@ impl App {
         });
     }
 
+    /// Row of extra views under Details (Android: the icon row with maps and Temp).
+    fn graphs(&mut self, ui: &mut egui::Ui) {
+        let c = self.pal;
+        let mut open = false;
+        let mut map = None;
+        card(ui, &c, false, |ui| {
+            label2(ui, &c, "WEATHER MAPS & GRAPHS");
+            ui.horizontal_wrapped(|ui| {
+                for (m, name, tip) in maps::Mode::ALL {
+                    if ui.button(RichText::new(format!("{name} map")).size(15.0)).on_hover_text(tip).clicked() {
+                        map = Some(m);
+                    }
+                }
+                ui.separator();
+                open = ui.button(RichText::new("Temperature graph").size(15.0)).on_hover_text("Hourly temperature, feels-like and chance of rain for the coming days").clicked();
+            });
+        });
+        if open {
+            self.page = Page::Temp;
+        }
+        if let Some(m) = map {
+            self.open_map(m);
+        }
+    }
+
+    fn open_map(&mut self, mode: maps::Mode) {
+        let p = &self.s.place;
+        let offset = self.data.as_ref().and_then(|d| d.utc_offset).unwrap_or_else(|| chrono::Local::now().offset().local_minus_utc());
+        match &mut self.map {
+            Some(m) => m.select(mode),
+            None => self.map = Some(MapState::new(mode, p.latitude, p.longitude, offset)),
+        }
+        self.page = Page::Map;
+    }
+
+    fn map_page(&mut self, ui: &mut egui::Ui) {
+        let c = self.pal;
+        ui.heading(format!("Weather maps · {}", self.s.place.name));
+        let s = self.s.clone();
+        let Some(m) = &mut self.map else { return };
+        if let Some((lat, lon)) = m.show(ui, &s, &c) {
+            let name = format!("Map point {:.2}°{} {:.2}°{}", lat.abs(), if lat < 0.0 { "S" } else { "N" }, lon.abs(), if lon < 0.0 { "W" } else { "E" });
+            self.switch_place(Place { name, detail: String::new(), latitude: lat, longitude: lon, starred: false });
+        }
+    }
+
+    fn temp_page(&mut self, ui: &mut egui::Ui) {
+        let c = self.pal;
+        ui.heading(format!("Temperature forecast — {}", self.s.place.label()));
+        let mut go = None;
+        ui.horizontal(|ui| {
+            if ui.selectable_label(false, "Pressure").on_hover_text("Sea-level pressure history").clicked() {
+                go = Some(Metric::Pressure);
+            }
+            if ui.selectable_label(false, "UV").on_hover_text("UV index history, coloured by WHO level").clicked() {
+                go = Some(Metric::Uv);
+            }
+            let _ = ui.selectable_label(true, "Temperature").on_hover_text("Hourly temperature, feels-like and chance of rain for the coming week");
+        });
+        if let Some(m) = go {
+            self.open_history(m);
+            return;
+        }
+        let Some(d) = &self.data else {
+            label2(ui, &c, "No forecast yet: refresh on the main screen first.");
+            return;
+        };
+        let hours = tempgraph::hours_ahead(d).to_vec();
+        let w = ui.available_width();
+        ui.horizontal(|ui| {
+            // colour samples drawn by hand (the bundled font has no line-drawing characters)
+            for (kind, col, text) in [(0, c.warm, "temperature"), (1, c.accent, "feels like"), (2, c.accent.gamma_multiply(0.45), "chance of rain")] {
+                let (r, _) = ui.allocate_exact_size(vec2(24.0, 14.0), Sense::hover());
+                let p = ui.painter();
+                match kind {
+                    0 => {
+                        p.hline(r.x_range(), r.center().y, Stroke::new(2.6_f32, col));
+                    }
+                    1 => p.extend(egui::Shape::dashed_line(&[r.left_center(), r.right_center()], Stroke::new(2.0_f32, col), 6.0, 4.0)),
+                    _ => {
+                        p.rect_filled(Rect::from_center_size(r.center(), vec2(10.0, 13.0)), 1.0_f32, col);
+                    }
+                }
+                ui.label(RichText::new(text).color(c.text2));
+                ui.add_space(10.0);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("Whole week").on_hover_text("Fit all the hours in the window").clicked() {
+                    tempgraph::zoom_middle(&mut self.temp_view, 0.01, w);
+                }
+                if ui.button("Zoom in").on_hover_text("Show fewer hours, in more detail (or pinch, ⌘-scroll, double-click)").clicked() {
+                    tempgraph::zoom_middle(&mut self.temp_view, 1.5, w);
+                }
+                if ui.button("Zoom out").on_hover_text("Show more hours").clicked() {
+                    tempgraph::zoom_middle(&mut self.temp_view, 1.0 / 1.5, w);
+                }
+            });
+        });
+        label2(ui, &c, "Drag or scroll sideways to move · pinch or double-click to zoom · hover an hour for its values");
+        ui.add_space(4.0);
+        let note = format!("From the saved forecast ({} hours ahead). Refresh for the latest.", hours.len());
+        let graph_h = (ui.available_height() - 26.0).max(200.0);
+        let s = self.s.clone();
+        ui.allocate_ui(vec2(w, graph_h), |ui| tempgraph::show(ui, &hours, &s, &c, &mut self.temp_view));
+        label2(ui, &c, note);
+    }
+
     fn footer(&mut self, ui: &mut egui::Ui) {
         let c = self.pal;
         let src = match self.data.as_ref().map(|d| d.provider.as_str()) {
@@ -908,6 +1159,7 @@ impl App {
             _ => "Weather data by Open-Meteo.com (CC BY 4.0).",
         };
         label2(ui, &c, src);
+        label2(ui, &c, "Rain soon and air quality: Open-Meteo. Moon: MET Norway Sunrise (CC BY 4.0). Australian warnings: Bureau of Meteorology.");
         label2(ui, &c, "Informational weather guidance, not medical advice.");
     }
 
@@ -930,6 +1182,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.hist.metric, Metric::Pressure, "Pressure").on_hover_text("Sea-level pressure history");
             ui.selectable_value(&mut self.hist.metric, Metric::Uv, "UV").on_hover_text("UV index history, coloured by WHO level");
+            if ui.selectable_label(false, "Temperature").on_hover_text("Hourly temperature, feels-like and chance of rain for the coming week").clicked() {
+                self.page = Page::Temp;
+            }
             ui.separator();
             let daily_tip = if metric == Metric::Uv { "One bar per day: the day's peak UV" } else { "One bar per day: the daily average (hover a bar for its min and max)" };
             ui.selectable_value(&mut self.hist.hourly, false, "Daily").on_hover_text(daily_tip);
@@ -1277,7 +1532,17 @@ impl App {
             let m = if std::env::var("BAROWEATHER_PAGE").as_deref() == Ok("uv") { Metric::Uv } else { Metric::Pressure };
             self.open_history(m);
         }
-        let ready = self.page != Page::History || self.series.is_some();
+        if self.shot.as_ref().is_some_and(|sh| sh.frames == 2) {
+            match std::env::var("BAROWEATHER_PAGE").as_deref() {
+                Ok("temp") => self.page = Page::Temp,
+                Ok("map-baro") => self.open_map(maps::Mode::Baro),
+                Ok("map-wind") => self.open_map(maps::Mode::Wind),
+                Ok("map-sat") => self.open_map(maps::Mode::Sat),
+                Ok("map-rain") => self.open_map(maps::Mode::Rain),
+                _ => {}
+            }
+        }
+        let ready = (self.page != Page::History || self.series.is_some()) && !self.extras_loading && self.map.as_ref().is_none_or(|m| !m.busy());
         if let Some(sh) = &mut self.shot {
             ctx.request_repaint();
             if self.data.is_some() {

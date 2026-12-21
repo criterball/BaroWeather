@@ -28,7 +28,7 @@ public final class WeatherRepository {
     private static final String METNO_URL =
             "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 
-    static final String APP_UA = "BaroWeather/0.5.0 (sideloaded Android app)";
+    static final String APP_UA = "BaroWeather/0.5.1 (sideloaded Android app)";
     // met.no requires an identifying name/version/URL User-Agent, not a generic Dalvik one.
     static final String METNO_UA = "BaroWeather/0.4.5 github.com/criterball/BaroWeather";
     private static final long NORDIC_MIN_CACHE_MS = 30L * 60L * 1000L;

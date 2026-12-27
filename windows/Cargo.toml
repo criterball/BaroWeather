@@ -1,6 +1,6 @@
 [package]
 name = "baroweather-win"
-version = "0.4.7"
+version = "0.5.1"
 edition = "2021"
 publish = false
 description = "BaroWeather for Windows: pressure-first weather app sharing the Rust core with the Android and macOS builds"
@@ -15,7 +15,7 @@ serde_json = "1"
 ureq = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rfd = "0.15"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 raw-window-handle = "0.6"
 # Direct3D 12 for the wgpu renderer; includes the WARP software adapter, so the
 # app also opens on PCs without a GPU driver (VMs, Remote Desktop, basic display).

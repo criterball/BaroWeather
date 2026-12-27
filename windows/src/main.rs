@@ -5,11 +5,15 @@
 
 mod app;
 mod draw;
+mod extras;
 mod fmt;
 mod history;
+mod mapgrid;
+mod maps;
 mod model;
 mod net;
 mod store;
+mod tempgraph;
 mod theme;
 mod winnotify;
 

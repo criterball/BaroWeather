@@ -190,3 +190,11 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Test | `place_time_uses_the_place_offset` (UTC+0, UTC+1 rolling into the next day, UTC-5, UTC label) |
 | Visual | London and New York checked against UTC: each shows its own local date and time; the line updates every minute |
 
+
+### Windows 0.5.1 catches up with Android
+
+| Check | Result |
+| --- | --- |
+| Change | The macOS 0.5.0 modules (`extras`, `maps`, `mapgrid`, `tempgraph`) carried over; Windows notifications, storage folder and renderer chain unchanged |
+| Tests | 18 offline, 2 live-service and 15 shared-core tests pass on Windows 11 |
+| Visual | Dashboard, the four maps, temperature graph and settings checked from the app's own window capture with live data (Sydney sample); Direct3D 12 GPU, Direct3D 12 software and OpenGL all draw |

@@ -14,7 +14,7 @@ the app itself (egui), so it looks the same as on the Mac.
 
 ## Download
 
-`BaroWeather-0.4.7-windows-x64.zip` on the
+`BaroWeather-0.5.1-windows-x64.zip` on the
 [Releases](https://github.com/criterball/BaroWeather/releases) page holds a
 **portable single .exe** for 64-bit Windows 10 or 11. There is nothing to
 install: unzip it anywhere and double-click `BaroWeather.exe`. It is not code-signed, so the first time
@@ -44,6 +44,12 @@ story, UV index card, 24-hour strip, 7-day list, details grid, long-range
 pressure and UV history with statistics and PNG/CSV export, favorites, place search, private symptom log,
 all settings and seven themes, 3-second hover help, and Open-Meteo with the
 MET Norway fallback and offline cache.
+
+Since 0.5.1 also everything Android 0.5.0 added: the rain-soon note, Bureau of
+Meteorology warnings (Australia), air quality and moon in Details, weather maps
+(Baro, Wind, Sat, Rain, with a time slider and Play) and the temperature graph.
+In the maps and the graph, drag or scroll to move, and pinch, Ctrl+scroll or
+double-click to zoom.
 
 Differences from Android (the same as on the Mac):
 
@@ -83,6 +89,9 @@ the London sample.
 | `src/winnotify.rs` | Windows notifications (tray balloon / toast), error dialog |
 | `src/draw.rs` | Canvas-drawn icons, gauge, sparkline, range bar |
 | `src/history.rs` | Long-range histogram, statistics, CSV |
+| `src/extras.rs` | Rain soon, official warnings, air quality, moon |
+| `src/maps.rs`, `src/mapgrid.rs` | Weather maps, forecast grid, land outlines |
+| `src/tempgraph.rs` | Temperature graph |
 | `src/theme.rs` | The seven Android palettes |
 | `build.rs`, `assets/app.rc`, `assets/app.ico` | Exe icon and version info |
 

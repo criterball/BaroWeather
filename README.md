@@ -45,7 +45,7 @@ GitHub release); details in
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
 works even without a graphics driver) lives in `windows/`. It looks the same as the Mac app and uses the same Rust
-core. Download `BaroWeather-0.4.7-windows-x64.zip` from the v0.4.7 release (built by
+core. Download `BaroWeather-0.5.1-windows-x64.zip` from the v0.5.1 release (built by
 GitHub Actions, `.github/workflows/windows.yml`); details in
 [`windows/README.md`](windows/README.md).
 
@@ -59,6 +59,9 @@ Android 0.4.8 brought the same UV card and history to Android.
 Rain with time slider and Play), rain-soon note, Bureau of Meteorology warnings
 in Australia, air quality, moon, the temperature graph, and the 7-day list
 rolling over at midnight.
+
+**Windows 0.5.1:** the same additions as macOS 0.5.0, so the Windows app matches
+Android 0.5.1.
 
 **Android 0.5.0:** weather maps and more, without changing the main screen
 layout. A new **Weather maps** row under Details opens:

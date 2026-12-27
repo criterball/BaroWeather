@@ -45,7 +45,7 @@ GitHub release); details in
 
 **Windows version:** a portable Windows app (64-bit Windows 10/11, no install,
 works even without a graphics driver) lives in `windows/`. It looks the same as the Mac app and uses the same Rust
-core. Download `BaroWeather-0.5.1-windows-x64.zip` from the v0.5.1 release (built by
+core. Download `BaroWeather-0.5.2-windows-x64.zip` from the v0.5.2 release (built by
 GitHub Actions, `.github/workflows/windows.yml`); details in
 [`windows/README.md`](windows/README.md).
 
@@ -62,6 +62,11 @@ rolling over at midnight.
 
 **Windows 0.5.1:** the same additions as macOS 0.5.0, so the Windows app matches
 Android 0.5.1.
+
+**0.5.2 (Android and Windows):** the Baro, Wind and Sat maps fill the whole visible
+map, also after moving or zooming (before, only a box around the place). Rain is
+unchanged. The free forecast service allows about 600 points a minute, so a very
+large view may finish loading after a one-minute pause.
 
 **Android 0.5.0:** weather maps and more, without changing the main screen
 layout. A new **Weather maps** row under Details opens:

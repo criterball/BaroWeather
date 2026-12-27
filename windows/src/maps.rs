@@ -4,11 +4,13 @@
 //! - Sat: Himawari-9 infrared or visible picture via NASA GIBS (about 1 h behind);
 //! - Rain: RainViewer radar for the last 2 hours, within 3000 km of the place.
 //!
+//! Baro and Wind load the forecast for the whole view, also after moving or zooming; the
+//! service allows about 600 points a minute, so a very large view may fill in two steps.
 //! Forecast modes have a time slider over 4 days and Play. Drag or scroll to move, pinch,
 //! Ctrl+scroll or double-click to zoom, click a point for its values and a 24 h outlook.
 //! Positions are "Mercator degrees": x = longitude, y = Mercator latitude.
 
-use crate::mapgrid::{self, lat_of, merc_y, Field, MapGrid, COLS, ROWS, STEP};
+use crate::mapgrid::{self, lat_of, merc_y, Batch, Field, LoadError, MapGrid, Store, View, STEP};
 use crate::store::Settings;
 use crate::theme::Palette;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, ColorImage, FontId, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, TextureOptions};
@@ -57,7 +59,7 @@ struct Picture {
 }
 
 enum Msg {
-    Grid(Result<MapGrid, String>),
+    Grid(Result<Batch, LoadError>),
     Frame { gen: u32, idx: usize, pic: Option<Picture> },
     Radar { gen: u32, host: String, times: Vec<i64>, paths: Vec<String> },
     Failed { gen: u32, text: String },
@@ -80,6 +82,8 @@ struct Trails {
 }
 
 const RADAR_RADIUS_KM: f64 = 3000.0;
+/// Widest view, in degrees of longitude (the world is never shown twice).
+const MAX_VIEW_LON: f64 = 340.0;
 
 pub struct MapState {
     pub mode: Mode,
@@ -88,8 +92,16 @@ pub struct MapState {
     utc_offset: i32,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
+    store: Store,
+    /// The part of the store around the view.
     grid: Option<Arc<MapGrid>>,
+    /// Counts new grids, so cached drawings know when to refresh.
+    grid_serial: i64,
     grid_loading: bool,
+    /// When to look for missing points next (None: nothing to do until the view changes).
+    grid_check: Option<Instant>,
+    /// Not before this time: the service's limit was reached or a download failed.
+    grid_wait: Option<Instant>,
     grid_error: Option<String>,
     progress: Arc<AtomicU64>,
     time: f64,
@@ -136,8 +148,12 @@ impl MapState {
             utc_offset,
             tx,
             rx,
+            store: Store::load(crate::model::now_unix()),
             grid: None,
+            grid_serial: 0,
             grid_loading: false,
+            grid_check: Some(Instant::now()),
+            grid_wait: None,
             grid_error: None,
             progress: Arc::new(AtomicU64::new(0)),
             time: 0.0,
@@ -169,24 +185,57 @@ impl MapState {
             status: None,
             tap: None,
         };
-        m.load_grid(false);
         m.select(mode);
         m
     }
 
     /// True while something is still loading (used by the screenshot mode).
     pub fn busy(&self) -> bool {
-        self.grid_loading || self.status.as_ref().is_some_and(|s| s.1)
+        (self.mode.grid() && (self.grid_loading || self.grid_check.is_some())) || self.status.as_ref().is_some_and(|s| s.1)
     }
 
-    fn load_grid(&mut self, force: bool) {
-        self.grid_loading = true;
+    fn view(&self) -> View {
+        View { west: self.lon_at(self.rect.left()), north: self.lat_at(self.rect.top()), east: self.lon_at(self.rect.right()), south: self.lat_at(self.rect.bottom()) }
+    }
+
+    /// Baro and Wind: download the points the view still needs, one batch at a time.
+    fn load_grid(&mut self) {
+        let now = Instant::now();
+        if !self.mode.grid() || self.grid_loading || !self.fitted || self.grid_check.is_none_or(|t| now < t) || self.grid_wait.is_some_and(|t| now < t) {
+            return;
+        }
+        self.grid_wait = None;
         self.grid_error = None;
+        let mut nodes = self.store.missing(&self.view(), (self.place_lat, self.place_lon), crate::model::now_unix());
+        if nodes.is_empty() {
+            self.grid_check = None;
+            return;
+        }
+        nodes.truncate(mapgrid::BATCH);
+        self.grid_loading = true;
         self.progress.store(0, Ordering::Relaxed);
-        let (tx, lat, lon, progress) = (self.tx.clone(), self.place_lat, self.place_lon, self.progress.clone());
+        let (tx, progress) = (self.tx.clone(), self.progress.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Grid(mapgrid::load(lat, lon, force, &progress)));
+            let _ = tx.send(Msg::Grid(mapgrid::download(&nodes, &progress)));
         });
+    }
+
+    /// Cut the grid for the view out of the store, when the view has left the last one.
+    fn update_grid(&mut self) {
+        if self.store.is_empty() || !self.fitted {
+            return;
+        }
+        let w = self.view().window();
+        if self.grid.as_ref().is_some_and(|g| g.window == w) {
+            return;
+        }
+        let g = self.store.compose(w);
+        if self.grid.is_none() {
+            self.time = g.frame_near(crate::model::now_unix()) as f64;
+        }
+        self.grid = Some(Arc::new(g));
+        self.grid_serial += 1;
+        self.contours = None;
     }
 
     pub fn select(&mut self, mode: Mode) {
@@ -197,7 +246,9 @@ impl MapState {
         self.image_times.clear();
         self.clear_wind();
         self.status = None;
-        if !mode.grid() {
+        if mode.grid() {
+            self.grid_check = Some(Instant::now());
+        } else {
             self.start_imagery();
         }
     }
@@ -231,15 +282,20 @@ impl MapState {
     }
 
     fn fit(&mut self) {
-        let (w, e, s, n) = match &self.grid {
-            Some(g) => (g.west, g.east(), g.south, g.north()),
-            None => (self.place_lon - 32.0, self.place_lon + 32.0, self.place_lat - 22.0, self.place_lat + 22.0),
-        };
-        let (ms, mn) = (merc_y(s), merc_y(n));
-        self.cx = (w + e) / 2.0;
+        let b = mapgrid::place_box(self.place_lat, self.place_lon);
+        let (ms, mn) = (merc_y(b.south), merc_y(b.north));
+        self.cx = (b.west + b.east) / 2.0;
         self.cy = (ms + mn) / 2.0;
-        self.fit_scale = (self.rect.width() as f64 / (e - w)).min(self.rect.height() as f64 / (mn - ms));
+        self.fit_scale = (self.rect.width() as f64 / (b.east - b.west)).min(self.rect.height() as f64 / (mn - ms));
         self.scale = self.fit_scale;
+        // screenshot mode only: "lon,lat,zoom" opens the map somewhere else
+        if std::env::var_os("BAROWEATHER_SCREENSHOT").is_some() {
+            let at: Vec<f64> = std::env::var("BAROWEATHER_MAPVIEW").unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+            if let [lon, lat, zoom] = at[..] {
+                (self.cx, self.cy) = (lon, merc_y(lat));
+                self.zoom_at(zoom, self.rect.center());
+            }
+        }
         self.fitted = true;
         self.changed();
     }
@@ -247,7 +303,8 @@ impl MapState {
     fn zoom_at(&mut self, factor: f64, at: Pos2) {
         let lon = self.lon_at(at.x);
         let my = self.my_at(at.y);
-        let ns = (self.scale * factor).clamp(self.fit_scale * 0.6, self.fit_scale * 14.0);
+        let widest = (self.fit_scale * 0.6).max(self.rect.width() as f64 / MAX_VIEW_LON);
+        let ns = (self.scale * factor).clamp(widest, (self.fit_scale * 14.0).max(widest));
         self.cx = lon - (at.x - self.rect.center().x) as f64 / ns;
         self.cy = my + (at.y - self.rect.center().y) as f64 / ns;
         self.scale = ns;
@@ -261,6 +318,7 @@ impl MapState {
 
     fn changed(&mut self) {
         self.clear_wind();
+        self.grid_check = Some(Instant::now() + Duration::from_millis(600)); // once it rests
         if !self.mode.grid() && !self.image_times.is_empty() {
             self.view_changed = Some(Instant::now());
         }
@@ -273,15 +331,29 @@ impl MapState {
             match m {
                 Msg::Grid(r) => {
                     self.grid_loading = false;
+                    // look again: the view may need more, or may have moved meanwhile
+                    self.grid_check = self.grid_check.max(Some(Instant::now()));
                     match r {
-                        Ok(g) => {
-                            self.time = g.frame_near(crate::model::now_unix()) as f64;
-                            self.grid = Some(Arc::new(g));
+                        Ok(b) => {
+                            let window = self.grid.as_ref().map(|g| g.window);
+                            if self.store.merge(b) {
+                                self.grid = None; // new forecast times: start again at now
+                            } else if let Some(w) = window {
+                                self.grid = Some(Arc::new(self.store.compose(w)));
+                            }
+                            self.grid_serial += 1;
                             self.contours = None;
-                            self.shade_key = None;
-                            self.fitted = false; // fit the view to the grid
+                            let bytes = self.store.to_bytes();
+                            std::thread::spawn(move || Store::save(&bytes));
                         }
-                        Err(e) => self.grid_error = Some(e),
+                        Err(LoadError::Busy(secs)) => {
+                            self.grid_wait = Some(Instant::now() + Duration::from_secs(secs));
+                            self.grid_error = None;
+                        }
+                        Err(LoadError::Other(e)) => {
+                            self.grid_wait = Some(Instant::now() + Duration::from_secs(60));
+                            self.grid_error = Some(e);
+                        }
                     }
                 }
                 Msg::Radar { gen, host, times, paths } if gen == self.gen => {
@@ -315,6 +387,10 @@ impl MapState {
         if self.view_changed.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
             self.view_changed = None;
             self.load_imagery();
+        }
+        self.load_grid();
+        if self.mode.grid() && self.grid_check.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(200));
         }
         if self.playing {
             let dt = self.last_tick.elapsed();
@@ -480,6 +556,7 @@ impl MapState {
             self.fit();
         }
         self.input(ui, &resp);
+        self.update_grid();
         let p = ui.painter_at(rect);
         self.draw(ui, &p, s, c);
 
@@ -585,8 +662,15 @@ impl MapState {
             if self.grid_loading {
                 let kb = self.progress.load(Ordering::Relaxed) / 1024;
                 Some((if kb > 0 { format!("Downloading map data… {kb} KB") } else { "Loading map data…".into() }, true))
+            } else if let Some(t) = self.grid_wait.filter(|_| self.grid_check.is_some()) {
+                let secs = t.saturating_duration_since(Instant::now()).as_secs() + 1;
+                let left = if secs > 90 { format!("{} min", secs.div_ceil(60)) } else { format!("{secs} s") };
+                Some(match &self.grid_error {
+                    Some(e) => (format!("Could not load map data: {e}. Trying again in {left}"), true),
+                    None => (format!("The free forecast service needs a pause. The rest of the map loads in {left}"), true),
+                })
             } else {
-                self.grid_error.as_ref().map(|e| (format!("Could not load map data: {e}"), false))
+                None
             }
         } else {
             self.status.clone()
@@ -650,7 +734,7 @@ impl MapState {
         let Some(g) = self.grid.clone() else { return };
         let ds = 4.0;
         let (bw, bh) = ((self.rect.width() / ds).max(1.0) as usize, (self.rect.height() / ds).max(1.0) as usize);
-        let key = ((self.cx * 1e4) as i64, (self.cy * 1e4) as i64, (self.scale * 1e4) as i64, (bw * 100_000 + bh) as i64, (self.time * 1e4) as i64, g.fetched_at, self.mode);
+        let key = ((self.cx * 1e4) as i64, (self.cy * 1e4) as i64, (self.scale * 1e4) as i64, (bw * 100_000 + bh) as i64, (self.time * 1e4) as i64, self.grid_serial, self.mode);
         if self.shade_key != Some(key) {
             let cols: Vec<f64> = (0..bw).map(|x| g.col_of(self.lon_at(self.rect.left() + x as f32 * ds + ds / 2.0))).collect();
             let rows: Vec<f64> = (0..bh).map(|y| g.row_of(self.lat_at(self.rect.top() + y as f32 * ds + ds / 2.0))).collect();
@@ -687,12 +771,15 @@ impl MapState {
             self.contours = Some((self.time, levels, hl));
         }
         let Some((_, levels, hl)) = &self.contours else { return };
+        let turn = self.turn(&g);
+        let near = self.rect.expand(4.0);
         let mut placed: Vec<Pos2> = Vec::new();
         let inset = 28.0;
         for (level, segs) in levels {
             let major = level % 8 == 0;
             let stroke = Stroke::new(if major { 1.6_f32 } else { 1.0 }, Color32::from_rgba_unmultiplied(255, 255, 255, if major { 0xF0 } else { 0xA8 }));
-            let pts: Vec<(Pos2, Pos2)> = segs.iter().map(|s| (pos2(self.sx(self.near_lon(s[0] as f64)), self.sy(s[1] as f64)), pos2(self.sx(self.near_lon(s[2] as f64)), self.sy(s[3] as f64)))).collect();
+            let at = |x: f32, y: f32| pos2(self.sx(x as f64 + turn), self.sy(y as f64));
+            let pts: Vec<(Pos2, Pos2)> = segs.iter().map(|s| (at(s[0], s[1]), at(s[2], s[3]))).filter(|(a, b)| near.contains(*a) || near.contains(*b)).collect();
             for (a, b) in &pts {
                 p.line_segment([*a, *b], stroke);
             }
@@ -721,7 +808,7 @@ impl MapState {
             }
         }
         for &(lat, lon, v, high) in hl {
-            let at = pos2(self.sx(self.near_lon(lon)), self.sy(merc_y(lat)));
+            let at = pos2(self.sx(lon + turn), self.sy(merc_y(lat)));
             if !self.rect.expand(40.0).contains(at) {
                 continue;
             }
@@ -743,9 +830,14 @@ impl MapState {
         self.trails.alpha.iter_mut().for_each(|a| *a = 0);
     }
 
+    /// Whole turns (in degrees) that bring the grid next to the view.
+    fn turn(&self, g: &MapGrid) -> f64 {
+        ((self.cx - (g.west + g.east()) / 2.0) / 360.0).round() * 360.0
+    }
+
     /// The part of the map covered by the forecast grid (where particles can live).
     fn grid_screen(&self, g: &MapGrid) -> Rect {
-        let w = self.sx(self.near_lon(g.west));
+        let w = self.sx(g.west + self.turn(g));
         let a = Rect::from_min_max(pos2(w, self.sy(merc_y(g.north()))), pos2(w + ((g.east() - g.west) * self.scale) as f32, self.sy(merc_y(g.south))));
         a.intersect(self.rect)
     }
@@ -911,7 +1003,7 @@ impl MapState {
         let (row, col) = (g.row_of(lat), g.col_of(lon));
         let pr = g.sample(Field::Pressure, self.time, row, col);
         if pr.is_nan() {
-            out.push_str("\nOutside the forecast area.");
+            out.push_str("\nThe forecast for this point is not loaded yet.");
             return out;
         }
         let sp = g.sample(Field::Speed, self.time, row, col);
@@ -1081,19 +1173,23 @@ type Contours = (Vec<(i32, Vec<[f32; 4]>)>, Vec<(f64, f64, f32, bool)>);
 fn contours(g: &MapGrid, time: f64) -> Contours {
     let f = g.frame_at(Field::Pressure, time);
     let up = 4;
-    let rr = (ROWS - 1) * up + 1;
-    let cc = (COLS - 1) * up + 1;
+    let (rows, cols) = (g.rows, g.cols);
+    let rr = (rows - 1) * up + 1;
+    let cc = (cols - 1) * up + 1;
     let mut fine = vec![0.0_f32; rr * cc];
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     for r in 0..rr {
         for c in 0..cc {
-            let v = bicubic(&f, r as f64 / up as f64, c as f64 / up as f64);
+            let v = bicubic(&f, rows, cols, r as f64 / up as f64, c as f64 / up as f64);
             fine[r * cc + c] = v;
             if !v.is_nan() {
                 lo = lo.min(v);
                 hi = hi.max(v);
             }
         }
+    }
+    if lo > hi {
+        return (Vec::new(), Vec::new()); // nothing loaded here yet
     }
     let step = STEP / up as f64;
     let mut levels = Vec::new();
@@ -1140,10 +1236,11 @@ fn contours(g: &MapGrid, time: f64) -> Contours {
     // highs and lows: local extremes on the raw grid
     let mut hl = Vec::new();
     let rad: i32 = 3;
-    for r in 1..ROWS - 1 {
-        for c in 1..COLS - 1 {
-            let v = f[r * COLS + c];
-            if v.is_nan() {
+    for r in 1..rows - 1 {
+        for c in 1..cols - 1 {
+            let v = f[r * cols + c];
+            // not beside a part that is still loading: the real extreme may lie there
+            if (r - 1..=r + 1).any(|r| (c - 1..=c + 1).any(|c| f[r * cols + c].is_nan())) {
                 continue;
             }
             let (mut is_max, mut is_min) = (v >= 1012.0, v <= 1010.0);
@@ -1153,10 +1250,10 @@ fn contours(g: &MapGrid, time: f64) -> Contours {
                         break 'outer;
                     }
                     let (r2, c2) = (r as i32 + dr, c as i32 + dc);
-                    if (dr == 0 && dc == 0) || r2 < 0 || c2 < 0 || r2 >= ROWS as i32 || c2 >= COLS as i32 {
+                    if (dr == 0 && dc == 0) || r2 < 0 || c2 < 0 || r2 >= rows as i32 || c2 >= cols as i32 {
                         continue;
                     }
-                    let o = f[r2 as usize * COLS + c2 as usize];
+                    let o = f[r2 as usize * cols + c2 as usize];
                     if o.is_nan() {
                         continue;
                     }
@@ -1186,10 +1283,10 @@ fn frac(a: f32, b: f32, level: f32) -> f64 {
 }
 
 /// Catmull-Rom interpolation of the coarse grid, for smooth isobars.
-fn bicubic(g: &[f32], row: f64, col: f64) -> f32 {
+fn bicubic(g: &[f32], rows: usize, cols: usize, row: f64, col: f64) -> f32 {
     let (r1, c1) = (row.floor() as i64, col.floor() as i64);
     let (fr, fc) = (row - r1 as f64, col - c1 as f64);
-    let at = |r: i64, c: i64| g[r.clamp(0, ROWS as i64 - 1) as usize * COLS + c.clamp(0, COLS as i64 - 1) as usize] as f64;
+    let at = |r: i64, c: i64| g[r.clamp(0, rows as i64 - 1) as usize * cols + c.clamp(0, cols as i64 - 1) as usize] as f64;
     let mut v = [0.0; 4];
     for (k, i) in (-1..=2).enumerate() {
         let r = r1 + i;
@@ -1214,19 +1311,18 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     r.body_mut().with_config().limit(32 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
 }
 
-fn merc_m(merc_deg: f64) -> f64 {
-    merc_deg.to_radians() * 6_378_137.0
-}
 
-/// One Himawari picture for the view (with a margin), from NASA GIBS WMS in Web Mercator.
+/// One Himawari picture for the view (with a margin), from NASA GIBS WMS. It is asked for in
+/// plain latitude/longitude and redrawn in Web Mercator here: the service's own Mercator
+/// picture leaves out a strip beside the date line. A view over the date line takes two.
 fn sat_frame(view: [f64; 4], view_w: f32, time: i64, visible: bool) -> Result<Picture, String> {
     let (mut west, mut east) = (view[0], view[2]);
     let (mut north, mut south) = (merc_y(view[1]), merc_y(view[3]));
-    let (mx, my) = ((east - west) * 0.1, (north - south) * 0.1);
+    let (mx, my) = (((east - west) * 0.1).min((359.0 - (east - west)) / 2.0).max(0.0), (north - south) * 0.1);
     west -= mx;
     east += mx;
-    north += my;
-    south -= my;
+    north = (north + my).min(merc_y(85.0));
+    south = (south - my).max(merc_y(-85.0));
     let mut w = (1400.0_f64).min(view_w as f64 * 1.2) as i64;
     let mut h = ((w as f64 * (north - south) / (east - west)) as i64).max(1);
     if h > 2000 {
@@ -1235,17 +1331,53 @@ fn sat_frame(view: [f64; 4], view_w: f32, time: i64, visible: bool) -> Result<Pi
     }
     let layer = if visible { "Himawari_AHI_Band3_Red_Visible_1km" } else { "Himawari_AHI_Band13_Clean_Infrared" };
     let when = chrono::DateTime::from_timestamp(time, 0).ok_or("time")?.format("%Y-%m-%dT%H:%M:00Z");
-    let url = format!(
-        "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS={layer}&STYLES=&FORMAT=image/jpeg&CRS=EPSG:3857&BBOX={:.0},{:.0},{:.0},{:.0}&WIDTH={w}&HEIGHT={h}&TIME={when}",
-        merc_m(west),
-        merc_m(south),
-        merc_m(east),
-        merc_m(north)
-    );
-    let bytes = fetch(&url)?;
-    let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
-    let size = [img.width() as usize, img.height() as usize];
-    Ok(Picture { img: ColorImage::from_rgba_unmultiplied(size, img.as_raw()), west, north, east, south })
+    let (w, h) = (w.max(1) as usize, h.max(1) as usize);
+    let (lat_n, lat_s) = (lat_of(north), lat_of(south));
+    let mut px = vec![Color32::BLACK; w * h];
+    let mut last = Err("no picture".to_string());
+    for (x0, x1, shift) in date_line_parts(west, east, w) {
+        let lon = |x: usize| west + (east - west) * x as f64 / w as f64 + shift;
+        let url = format!(
+            "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS={layer}&STYLES=&FORMAT=image/jpeg&SRS=EPSG:4326&BBOX={:.4},{lat_s:.4},{:.4},{lat_n:.4}&WIDTH={}&HEIGHT={h}&TIME={when}",
+            lon(x0).max(-180.0),
+            lon(x1).min(180.0),
+            x1 - x0
+        );
+        let img = match fetch(&url).and_then(|b| image::load_from_memory(&b).map_err(|e| e.to_string())) {
+            Ok(i) => i.to_rgb8(),
+            Err(e) => {
+                if last.is_err() {
+                    last = Err(e);
+                }
+                continue;
+            }
+        };
+        if img.width() as usize != x1 - x0 || img.height() == 0 {
+            continue;
+        }
+        last = Ok(());
+        let rows = img.height() as f64;
+        for y in 0..h {
+            let lat = lat_of(north - (north - south) * (y as f64 + 0.5) / h as f64);
+            let from = ((lat_n - lat) / (lat_n - lat_s) * rows).clamp(0.0, rows - 1.0) as u32;
+            for x in x0..x1 {
+                let p = img.get_pixel((x - x0) as u32, from).0;
+                px[y * w + x] = Color32::from_rgb(p[0], p[1], p[2]);
+            }
+        }
+    }
+    last?;
+    let img = ColorImage { size: [w, h], source_size: vec2(w as f32, h as f32), pixels: px };
+    Ok(Picture { img, west, north, east, south })
+}
+
+/// Split a picture `w` pixels wide at the date line: pixel columns from..to, and the whole
+/// turn that brings their longitudes into -180..180.
+fn date_line_parts(west: f64, east: f64, w: usize) -> Vec<(usize, usize, f64)> {
+    let first = ((west + 180.0) / 360.0).floor();
+    let line = first * 360.0 + 180.0;
+    let cut = (((line - west) / (east - west) * w as f64).round().max(0.0) as usize).min(w);
+    [(0, cut, -first * 360.0), (cut, w, -(first + 1.0) * 360.0)].into_iter().filter(|p| p.1 > p.0).collect()
 }
 
 /// Area within RADAR_RADIUS_KM of the place: west, north (lat), east, south (lat).
@@ -1342,12 +1474,26 @@ fn radar_frame(view: [f64; 4], area: [f64; 4], ppd: f64, base: &str, cache: &Mut
 mod tests {
     use super::*;
 
+    /// A one-frame pressure grid from the equator and Greenwich.
+    fn grid(rows: usize, cols: usize, pressure: Vec<f32>) -> MapGrid {
+        let blank = Vec::new;
+        let window = mapgrid::Window { r0: 34, r1: 34 + rows as i32 - 1, c0: 72, c1: 72 + cols as i32 - 1 };
+        MapGrid { window, south: 0.0, west: 0.0, rows, cols, times: vec![0], pressure: vec![pressure], u: blank(), v: blank(), speed: blank(), cloud: blank() }
+    }
+
+    #[test]
+    fn satellite_split_at_the_date_line() {
+        assert_eq!(date_line_parts(100.0, 170.0, 700), vec![(0, 700, 0.0)]);
+        assert_eq!(date_line_parts(100.0, 200.0, 1000), vec![(0, 800, 0.0), (800, 1000, -360.0)]);
+        assert_eq!(date_line_parts(-200.0, -100.0, 1000), vec![(0, 200, 360.0), (200, 1000, 0.0)]);
+        assert_eq!(date_line_parts(190.0, 200.0, 10), vec![(0, 10, -360.0)]);
+    }
+
     #[test]
     fn isobars_follow_a_simple_field() {
-        let n = ROWS * COLS;
         // pressure rising to the east: 1000 at the west edge, +1 hPa per column
-        let f: Vec<f32> = (0..n).map(|i| 1000.0 + (i % COLS) as f32).collect();
-        let g = MapGrid { south: 0.0, west: 0.0, times: vec![0], pressure: vec![f], ..Default::default() };
+        let f: Vec<f32> = (0..19 * 27).map(|i| 1000.0 + (i % 27) as f32).collect();
+        let g = grid(19, 27, f);
         let (levels, _) = contours(&g, 0.0);
         let lv: Vec<i32> = levels.iter().map(|l| l.0).collect();
         assert_eq!(lv, vec![1000, 1004, 1008, 1012, 1016, 1020, 1024]);
@@ -1359,12 +1505,11 @@ mod tests {
 
     #[test]
     fn highs_and_lows() {
-        let n = ROWS * COLS;
-        let mut f = vec![1011.0_f32; n];
-        f[9 * COLS + 13] = 1030.0; // a high in the middle
-        f[4 * COLS + 5] = 990.0; // a low
-        let g = MapGrid { south: 0.0, west: 0.0, times: vec![0], pressure: vec![f], ..Default::default() };
-        let (_, hl) = contours(&g, 0.0);
+        let mut f = vec![1011.0_f32; 19 * 27];
+        f[9 * 27 + 13] = 1030.0; // a high in the middle
+        f[4 * 27 + 5] = 990.0; // a low
+        assert!(contours(&grid(19, 27, vec![f32::NAN; 19 * 27]), 0.0).0.is_empty()); // nothing loaded
+        let (_, hl) = contours(&grid(19, 27, f), 0.0);
         assert!(hl.contains(&(22.5, 32.5, 1030.0, true)), "{hl:?}");
         assert!(hl.contains(&(10.0, 12.5, 990.0, false)), "{hl:?}");
         assert_eq!(hl.len(), 2);

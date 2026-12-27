@@ -14,7 +14,7 @@ the app itself (egui), so it looks the same as on the Mac.
 
 ## Download
 
-`BaroWeather-0.5.1-windows-x64.zip` on the
+`BaroWeather-0.5.2-windows-x64.zip` on the
 [Releases](https://github.com/criterball/BaroWeather/releases) page holds a
 **portable single .exe** for 64-bit Windows 10 or 11. There is nothing to
 install: unzip it anywhere and double-click `BaroWeather.exe`. It is not code-signed, so the first time
@@ -50,6 +50,7 @@ Meteorology warnings (Australia), air quality and moon in Details, weather maps
 (Baro, Wind, Sat, Rain, with a time slider and Play) and the temperature graph.
 In the maps and the graph, drag or scroll to move, and pinch, Ctrl+scroll or
 double-click to zoom.
+Since 0.5.2 Baro, Wind and Sat load the whole visible map, wherever you move it.
 
 Differences from Android (the same as on the Mac):
 

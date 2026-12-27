@@ -39,7 +39,6 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
     private static final String[] TAB_NAMES = {"Baro", "Wind", "Sat", "Rain"};
     private static final int[] TAB_MODES = {WeatherMapView.MODE_BARO, WeatherMapView.MODE_WIND,
             WeatherMapView.MODE_SAT, WeatherMapView.MODE_RAIN};
-    private static final double EARTH_R = 6378137.0;
 
     private final ExecutorService gridExec = Executors.newSingleThreadExecutor();
     private final ExecutorService imageExec = Executors.newFixedThreadPool(3);
@@ -78,6 +77,12 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
     private boolean playing;
     private double gridTime;
     private int imageFrame;
+    /** Forecast points downloaded so far; null until the saved ones have been read. */
+    private MapStore gridStore;
+    private boolean gridLoading;
+    /** Do not ask the forecast service before this time (its limit, or a failed download). */
+    private long gridWaitUntil;
+    private String gridError;
     private double tapLat = Double.NaN;
     private double tapLon = Double.NaN;
     private boolean satVisible;
@@ -118,6 +123,13 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
                 }
                 ui.postDelayed(this, 650);
             }
+        }
+    };
+
+    private final Runnable loadMissing = new Runnable() {
+        @Override
+        public void run() {
+            loadGrid();
         }
     };
 
@@ -253,7 +265,21 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
         int startMode = getIntent().getIntExtra(EXTRA_MODE, WeatherMapView.MODE_BARO);
         if (startMode == WeatherMapView.MODE_SKY) startMode = WeatherMapView.MODE_SAT;
         selectMode(startMode);
-        loadGrid(false);
+        gridExec.execute(new Runnable() {
+            @Override
+            public void run() {
+                final MapStore saved = MapGrid.loadCache(MapActivity.this);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        gridStore = saved;
+                        updateGrid();
+                        loadGrid();
+                    }
+                });
+            }
+        });
     }
 
     @Override
@@ -314,6 +340,8 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
                 sourceLabel.setText("Forecast: Open-Meteo · 4 days, 3-hourly · tap the map for values");
                 hideStatus();
                 setupGridTimeline();
+                updateGrid();
+                loadGrid();
                 break;
         }
         if (!Double.isNaN(tapLat)) {
@@ -341,53 +369,107 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
 
     // ---- forecast grid ---------------------------------------------------
 
-    private void loadGrid(final boolean force) {
+    /** Cut the part around the view out of the downloaded points, when the view has left the last one. */
+    private void updateGrid() {
+        if (gridStore == null || gridStore.isEmpty() || !map.isReady()) return;
+        int[] w = MapStore.window(map.visibleBounds());
+        MapGrid old = map.getGrid();
+        if (old != null && java.util.Arrays.equals(old.window, w)) return;
+        showGrid(gridStore.compose(w));
+    }
+
+    private void showGrid(MapGrid grid) {
+        boolean first = map.getGrid() == null;
+        map.setGrid(grid);
+        if (first) {
+            gridTime = grid.frameNear(System.currentTimeMillis() / 1000);
+            if (isGridMode()) setupGridTimeline();
+        }
+    }
+
+    /**
+     * Baro and Wind: download the points the view still needs, one batch at a
+     * time. Called again after each batch and whenever the view has moved.
+     */
+    private void loadGrid() {
+        ui.removeCallbacks(loadMissing);
+        if (destroyed || !isGridMode() || gridStore == null || gridLoading || !map.isReady()) return;
+        long now = System.currentTimeMillis();
+        List<int[]> all = gridStore.missing(map.visibleBounds(), placeLat, placeLon, now);
+        if (all.isEmpty()) {
+            hideStatus();
+            return;
+        }
+        if (now < gridWaitUntil) {
+            long secs = (gridWaitUntil - now) / 1000 + 1;
+            String left = secs > 90 ? (secs + 59) / 60 + " min" : secs + " s";
+            showStatus(gridError != null ? "Could not load map data: " + gridError + ". Trying again in " + left
+                    : "The free forecast service needs a pause. The rest of the map loads in " + left, true);
+            ui.postDelayed(loadMissing, 1000);
+            return;
+        }
+        gridError = null;
+        gridLoading = true;
         showStatus("Loading map data…", true);
+        final List<int[]> nodes = new ArrayList<>(all.subList(0, Math.min(MapStore.BATCH, all.size())));
         gridExec.execute(new Runnable() {
             @Override
             public void run() {
+                MapStore.Batch loaded = null;
+                Exception failed = null;
                 try {
-                    final MapGrid grid = MapGrid.load(MapActivity.this, placeLat, placeLon, force,
-                            new MapGrid.Progress() {
+                    loaded = MapGrid.download(nodes, new MapGrid.Progress() {
+                        @Override
+                        public void onBytes(final long bytes) {
+                            ui.post(new Runnable() {
                                 @Override
-                                public void onBytes(final long bytes) {
-                                    ui.post(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            if (isGridMode()) {
-                                                showStatus(String.format(Locale.US,
-                                                        "Downloading map data… %d KB", bytes / 1024), true);
-                                            }
-                                        }
-                                    });
+                                public void run() {
+                                    if (isGridMode() && gridLoading) {
+                                        showStatus(String.format(Locale.US,
+                                                "Downloading map data… %d KB", bytes / 1024), true);
+                                    }
                                 }
                             });
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (destroyed) return;
-                            map.setGrid(grid);
-                            gridTime = grid.frameNear(System.currentTimeMillis() / 1000);
-                            if (isGridMode()) {
-                                hideStatus();
-                                setupGridTimeline();
-                            }
                         }
                     });
-                } catch (final Exception e) {
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (isGridMode()) {
-                                showStatus("Could not load map data: " + e.getMessage(), false);
-                            }
-                        }
-                    });
+                } catch (Exception e) {
+                    failed = e;
                 }
+                final MapStore.Batch batch = loaded;
+                final Exception error = failed;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!destroyed) gridLoaded(batch, error);
+                    }
+                });
             }
         });
     }
 
+    private void gridLoaded(MapStore.Batch batch, Exception error) {
+        gridLoading = false;
+        if (batch != null) {
+            boolean newTimes = gridStore.merge(batch);
+            if (newTimes) map.setGrid(null);    // a new day: start again at now
+            showGrid(gridStore.compose(MapStore.window(map.visibleBounds())));
+            final MapStore copy = gridStore.snapshot();
+            gridExec.execute(new Runnable() {
+                @Override
+                public void run() {
+                    MapGrid.saveCache(MapActivity.this, copy);
+                }
+            });
+            if (isGridMode() && !Double.isNaN(tapLat)) showInfo(tapLat, tapLon);
+        } else if (error instanceof MapGrid.BusyException) {
+            gridWaitUntil = System.currentTimeMillis() + ((MapGrid.BusyException) error).seconds * 1000L;
+        } else {
+            gridError = error.getMessage();
+            if (gridError == null) gridError = "no connection";
+            gridWaitUntil = System.currentTimeMillis() + 60000;
+        }
+        loadGrid();     // the view may need more, or may have moved meanwhile
+    }
     private void setupGridTimeline() {
         MapGrid g = map.getGrid();
         if (g == null || g.frames() == 0) {
@@ -564,42 +646,82 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
         map.setOverlays(list, sat ? 1f : 0.85f, sat ? satLabel() : "Rain radar");
     }
 
-    private static double mercMeters(double mercDeg) {
-        return Math.toRadians(mercDeg) * EARTH_R;
-    }
-
+    /**
+     * One Himawari picture for the view, from NASA GIBS. It is asked for in
+     * plain latitude/longitude and redrawn in Web Mercator here: the service's
+     * own Mercator picture leaves out a strip beside the date line. A view over
+     * the date line takes two pictures.
+     */
     private static WeatherMapView.Overlay satFrame(double[] b, int vw, int vh, long time,
             boolean visible) throws Exception {
         double west = b[0], east = b[2];
         double north = WeatherMapView.mercY(b[1]);
         double south = WeatherMapView.mercY(b[3]);
         // A little margin so small pans do not show edges.
-        double mx = (east - west) * 0.1, my = (north - south) * 0.1;
-        west -= mx; east += mx; north += my; south -= my;
+        double mx = Math.max(0, Math.min((east - west) * 0.1, (359 - (east - west)) / 2));
+        double my = (north - south) * 0.1;
+        west -= mx;
+        east += mx;
+        north = Math.min(WeatherMapView.mercY(85), north + my);
+        south = Math.max(WeatherMapView.mercY(-85), south - my);
         int w = (int) Math.min(1400, vw * 0.6 * 1.2);
         int h = (int) Math.max(1, w * (north - south) / (east - west));
         if (h > 2000) {
             h = 2000;
-            w = (int) (h * (east - west) / (north - south));
+            w = (int) Math.max(1, h * (east - west) / (north - south));
         }
         SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:00'Z'", Locale.US);
         iso.setTimeZone(TimeZone.getTimeZone("UTC"));
         String layer = visible ? "Himawari_AHI_Band3_Red_Visible_1km"
                 : "Himawari_AHI_Band13_Clean_Infrared";
-        String url = "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS"
-                + "&REQUEST=GetMap&VERSION=1.3.0&LAYERS=" + layer
-                + "&STYLES=&FORMAT=image/jpeg&CRS=EPSG:3857"
-                + String.format(Locale.US, "&BBOX=%.0f,%.0f,%.0f,%.0f", mercMeters(west),
-                        mercMeters(south), mercMeters(east), mercMeters(north))
-                + "&WIDTH=" + w + "&HEIGHT=" + h + "&TIME=" + iso.format(new Date(time * 1000));
-        byte[] bytes = fetch(url);
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inPreferredConfig = Bitmap.Config.RGB_565;
-        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-        if (bmp == null) throw new IllegalStateException("not an image");
-        return new WeatherMapView.Overlay(bmp, west, north, east, south);
+        double latN = WeatherMapView.latOf(north);
+        double latS = WeatherMapView.latOf(south);
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(out);
+        // Pixel columns left and right of the date line, and the turn into -180..180.
+        double turns = Math.floor((west + 180) / 360);
+        int cut = (int) Math.max(0, Math.min(w,
+                Math.round((turns * 360 + 180 - west) / (east - west) * w)));
+        int[][] parts = {{0, cut}, {cut, w}};
+        Exception failed = null;
+        boolean any = false;
+        for (int i = 0; i < 2; i++) {
+            int x0 = parts[i][0];
+            int x1 = parts[i][1];
+            if (x1 <= x0) continue;
+            double shift = -(turns + i) * 360;
+            double lon0 = Math.max(-180, west + (east - west) * x0 / w + shift);
+            double lon1 = Math.min(180, west + (east - west) * x1 / w + shift);
+            String url = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS"
+                    + "&REQUEST=GetMap&VERSION=1.1.1&LAYERS=" + layer
+                    + "&STYLES=&FORMAT=image/jpeg&SRS=EPSG:4326"
+                    + String.format(Locale.US, "&BBOX=%.4f,%.4f,%.4f,%.4f", lon0, latS, lon1, latN)
+                    + "&WIDTH=" + (x1 - x0) + "&HEIGHT=" + h + "&TIME=" + iso.format(new Date(time * 1000));
+            try {
+                byte[] bytes = fetch(url);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                Bitmap flat = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                if (flat == null) throw new IllegalStateException("not an image");
+                android.graphics.Rect from = new android.graphics.Rect();
+                android.graphics.Rect to = new android.graphics.Rect();
+                for (int y = 0; y < h; y++) {
+                    double lat = WeatherMapView.latOf(north - (north - south) * (y + 0.5) / h);
+                    int row = (int) Math.max(0, Math.min(flat.getHeight() - 1,
+                            (latN - lat) / (latN - latS) * flat.getHeight()));
+                    from.set(0, row, flat.getWidth(), row + 1);
+                    to.set(x0, y, x1, y + 1);
+                    canvas.drawBitmap(flat, from, to, null);
+                }
+                flat.recycle();
+                any = true;
+            } catch (Exception e) {
+                failed = e;     // the other half may still load
+            }
+        }
+        if (!any) throw failed != null ? failed : new IllegalStateException("no picture");
+        return new WeatherMapView.Overlay(out, west, north, east, south);
     }
-
     /** Area within RADAR_RADIUS_KM of the place: west, northLat, east, southLat. */
     private double[] radarArea() {
         double dLat = RADAR_RADIUS_KM / 111.0;
@@ -734,7 +856,11 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
 
     @Override
     public void onViewportChanged() {
-        if (!isGridMode() && imageTimes.length > 0) {
+        if (isGridMode()) {
+            updateGrid();                       // what is already loaded, at once
+            ui.removeCallbacks(loadMissing);
+            ui.postDelayed(loadMissing, 600);   // the rest, once the map rests
+        } else if (imageTimes.length > 0) {
             ui.removeCallbacks(reloadImages);
             ui.postDelayed(reloadImages, 700);
         }
@@ -750,7 +876,7 @@ public final class MapActivity extends BaseActivity implements WeatherMapView.Li
             double col = g.colOf(lon);
             float p = g.sample(g.pressure, gridTime, row, col);
             if (Float.isNaN(p)) {
-                sb.append("\nOutside the forecast area.");
+                sb.append("\nThe forecast for this point is not loaded yet.");
             } else {
                 float s = g.sample(g.speed, gridTime, row, col);
                 float u = g.sample(g.u, gridTime, row, col);

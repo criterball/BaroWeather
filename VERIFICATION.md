@@ -198,3 +198,11 @@ Date: 2026-11-28 (v0.4.4 Android 15 / 16 KB compatibility fix added; earlier che
 | Change | The macOS 0.5.0 modules (`extras`, `maps`, `mapgrid`, `tempgraph`) carried over; Windows notifications, storage folder and renderer chain unchanged |
 | Tests | 18 offline, 2 live-service and 15 shared-core tests pass on Windows 11 |
 | Visual | Dashboard, the four maps, temperature graph and settings checked from the app's own window capture with live data (Sydney sample); Direct3D 12 GPU, Direct3D 12 software and OpenGL all draw |
+
+### 0.5.2 maps fill the view (Android and Windows)
+
+| Check | Result |
+| --- | --- |
+| Change | Forecast points are loaded for the visible map (2.5° around the place and when zoomed in, 5° elsewhere) and kept for an hour; satellite pictures are fetched in latitude/longitude, which removes the empty strip beside the date line; Rain unchanged |
+| Tests | Windows: 22 offline tests, including views over the date line and the widest zoom. Android: the same view checks and a live download run on a desktop Java |
+| Visual | Windows: Baro, Wind, Sat and Rain from the start view, zoomed out and over Europe; the one-minute service pause continues by itself. Android: not yet run on a device |

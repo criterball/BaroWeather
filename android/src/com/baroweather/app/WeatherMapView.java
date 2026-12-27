@@ -100,7 +100,12 @@ public final class WeatherMapView extends View {
     private double fitScale;
     private boolean fitted;
 
+    /** Widest view, in degrees of longitude (the world is never shown twice). */
+    private static final double MAX_VIEW_LON = 340;
+
     private Path landMerc;
+    private double landWest;
+    private double landEast;
     private final Path landScreen = new Path();
     private boolean viewportDirty = true;
 
@@ -223,16 +228,17 @@ public final class WeatherMapView extends View {
         reduceMotion = reduce;
     }
 
+    /** New forecast data for the view; the view itself stays where it is. */
     public void setGrid(MapGrid grid) {
         this.grid = grid;
-        landMerc = null;
-        if (!fitted) {
-            fitted = false;
-        }
-        fitted = false;
         shadeDirty = true;
         contourDirty = true;
-        requestLayoutFit();
+        invalidate();
+    }
+
+    /** True once the view has its size and position. */
+    public boolean isReady() {
+        return fitted && getWidth() > 0;
     }
 
     public MapGrid getGrid() {
@@ -325,25 +331,15 @@ public final class WeatherMapView extends View {
         return lon;
     }
 
-    private void requestLayoutFit() {
-        if (getWidth() > 0) {
-            fit();
-        }
-        invalidate();
-    }
 
     private void fit() {
         double west, east, south, north;
-        if (grid != null) {
-            west = grid.west;
-            east = grid.east();
-            south = grid.south;
-            north = grid.north();
-        } else if (!Double.isNaN(placeLat)) {
-            west = placeLon - 32;
-            east = placeLon + 32;
-            south = placeLat - 22;
-            north = placeLat + 22;
+        if (!Double.isNaN(placeLat)) {
+            double[] origin = MapStore.originFor(placeLat, placeLon);
+            south = origin[0];
+            west = origin[1];
+            east = west + (MapStore.BOX_COLS - 1) * MapStore.STEP;
+            north = south + (MapStore.BOX_ROWS - 1) * MapStore.STEP;
         } else {
             west = 105;
             east = 170;
@@ -365,7 +361,8 @@ public final class WeatherMapView extends View {
     private void zoomAt(float factor, float fx, float fy) {
         double lon = lonAt(fx);
         double my = cy - (fy - getHeight() / 2.0) / scale;
-        double newScale = Math.max(fitScale * 0.6, Math.min(fitScale * 14, scale * factor));
+        double widest = Math.max(fitScale * 0.6, getWidth() / MAX_VIEW_LON);
+        double newScale = Math.max(widest, Math.min(fitScale * 14, scale * factor));
         cx = lon - (fx - getWidth() / 2.0) / newScale;
         cy = my + (fy - getHeight() / 2.0) / newScale;
         scale = newScale;
@@ -471,8 +468,12 @@ public final class WeatherMapView extends View {
     }
 
     private void updateLandScreen() {
-        if (landMerc == null) {
-            landMerc = buildLand();
+        double west = lonAt(0);
+        double east = lonAt(getWidth());
+        if (landMerc == null || west < landWest || east > landEast) {
+            landWest = west - 40;
+            landEast = east + 40;
+            landMerc = buildLand(landWest, landEast);
         }
         toScreen.reset();
         toScreen.setScale((float) scale, (float) -scale);
@@ -481,17 +482,16 @@ public final class WeatherMapView extends View {
         landMerc.transform(toScreen, landScreen);
     }
 
-    /** Land rings near the region, shifted across the date line where needed. */
-    private Path buildLand() {
+    /** Land rings between two longitudes, shifted across the date line where needed. */
+    private Path buildLand(double west, double east) {
         Path path = new Path();
-        double west = (grid != null ? grid.west : cx - 40) - 40;
-        double east = (grid != null ? grid.east() : cx + 40) + 40;
         float[][] rings = LandShapes.rings;
         float[][] bounds = LandShapes.bounds;
         if (rings == null) {
             return path;
         }
-        double[] shifts = {0, 360, -360};
+        double turn = Math.round((west + east) / 2 / 360) * 360;
+        double[] shifts = {turn, turn + 360, turn - 360};
         for (int i = 0; i < rings.length; i++) {
             float[] b = bounds[i];
             for (double shift : shifts) {
@@ -588,14 +588,16 @@ public final class WeatherMapView extends View {
     private void computeContours() {
         float[] f = grid.frameAt(grid.pressure, time);
         int up = 4;
-        int rr = (MapGrid.ROWS - 1) * up + 1;
-        int cc = (MapGrid.COLS - 1) * up + 1;
+        int rows = grid.rows;
+        int cols = grid.cols;
+        int rr = (rows - 1) * up + 1;
+        int cc = (cols - 1) * up + 1;
         float[] fine = new float[rr * cc];
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
         for (int r = 0; r < rr; r++) {
             for (int c = 0; c < cc; c++) {
-                float v = bicubic(f, r / (double) up, c / (double) up);
+                float v = bicubic(f, rows, cols, r / (double) up, c / (double) up);
                 fine[r * cc + c] = v;
                 if (!Float.isNaN(v)) {
                     min = Math.min(min, v);
@@ -604,7 +606,7 @@ public final class WeatherMapView extends View {
             }
         }
         List<Integer> levels = new ArrayList<>();
-        for (int level = (int) Math.ceil(min / 4f) * 4; level <= max; level += 4) {
+        for (int level = min > max ? 0 : (int) Math.ceil(min / 4f) * 4; level <= max; level += 4) {
             levels.add(level);
         }
         isoLevels = new int[levels.size()];
@@ -656,10 +658,15 @@ public final class WeatherMapView extends View {
         // Highs and lows: local extremes on the raw grid.
         highsLows.clear();
         int rad = 3;
-        for (int r = 1; r < MapGrid.ROWS - 1; r++) {
-            for (int c = 1; c < MapGrid.COLS - 1; c++) {
-                float v = f[r * MapGrid.COLS + c];
-                if (Float.isNaN(v)) continue;
+        for (int r = 1; r < rows - 1; r++) {
+            for (int c = 1; c < cols - 1; c++) {
+                float v = f[r * cols + c];
+                // Not beside a part that is still loading: the real extreme may lie there.
+                boolean known = true;
+                for (int k = 0; k < 9; k++) {
+                    known &= !Float.isNaN(f[(r - 1 + k / 3) * cols + c - 1 + k % 3]);
+                }
+                if (!known) continue;
                 boolean isMax = v >= 1012;
                 boolean isMin = v <= 1010;
                 for (int dr = -rad; dr <= rad && (isMax || isMin); dr++) {
@@ -667,8 +674,8 @@ public final class WeatherMapView extends View {
                         int r2 = r + dr;
                         int c2 = c + dc;
                         if ((dr == 0 && dc == 0) || r2 < 0 || c2 < 0
-                                || r2 >= MapGrid.ROWS || c2 >= MapGrid.COLS) continue;
-                        float o = f[r2 * MapGrid.COLS + c2];
+                                || r2 >= rows || c2 >= cols) continue;
+                        float o = f[r2 * cols + c2];
                         if (Float.isNaN(o)) continue;
                         boolean earlier = dr < 0 || (dr == 0 && dc < 0);
                         if (o > v || (o == v && earlier)) isMax = false;
@@ -690,18 +697,18 @@ public final class WeatherMapView extends View {
     }
 
     /** Catmull-Rom interpolation of the coarse grid for smooth isobars. */
-    private static float bicubic(float[] g, double row, double col) {
+    private static float bicubic(float[] g, int rows, int cols, double row, double col) {
         int r1 = (int) Math.floor(row);
         int c1 = (int) Math.floor(col);
         double fr = row - r1;
         double fc = col - c1;
         double[] colVals = new double[4];
         for (int i = -1; i <= 2; i++) {
-            int r = Math.max(0, Math.min(MapGrid.ROWS - 1, r1 + i));
-            double p0 = g[r * MapGrid.COLS + Math.max(0, Math.min(MapGrid.COLS - 1, c1 - 1))];
-            double p1 = g[r * MapGrid.COLS + Math.max(0, Math.min(MapGrid.COLS - 1, c1))];
-            double p2 = g[r * MapGrid.COLS + Math.max(0, Math.min(MapGrid.COLS - 1, c1 + 1))];
-            double p3 = g[r * MapGrid.COLS + Math.max(0, Math.min(MapGrid.COLS - 1, c1 + 2))];
+            int r = Math.max(0, Math.min(rows - 1, r1 + i));
+            double p0 = g[r * cols + Math.max(0, Math.min(cols - 1, c1 - 1))];
+            double p1 = g[r * cols + Math.max(0, Math.min(cols - 1, c1))];
+            double p2 = g[r * cols + Math.max(0, Math.min(cols - 1, c1 + 1))];
+            double p3 = g[r * cols + Math.max(0, Math.min(cols - 1, c1 + 2))];
             colVals[i + 1] = cr(p0, p1, p2, p3, fc);
         }
         return (float) cr(colVals[0], colVals[1], colVals[2], colVals[3], fr);
@@ -716,6 +723,8 @@ public final class WeatherMapView extends View {
         if (contourDirty) {
             computeContours();
         }
+        // Whole turns that bring the grid next to the view.
+        double turn = Math.round((cx - (grid.west + grid.east()) / 2) / 360) * 360;
         List<float[]> placed = new ArrayList<>();
         float minGap = 150 * density;
         float inset = 28 * density;
@@ -726,7 +735,7 @@ public final class WeatherMapView extends View {
                 isoScreen = new float[src.length];
             }
             for (int i = 0; i < src.length; i += 2) {
-                isoScreen[i] = sxOf(nearLon(src[i]));
+                isoScreen[i] = sxOf(src[i] + turn);
                 isoScreen[i + 1] = syOf(src[i + 1]);
             }
             boolean major = isoLevels[li] % 8 == 0;
@@ -761,7 +770,7 @@ public final class WeatherMapView extends View {
             }
         }
         for (float[] hl : highsLows) {
-            float sx = sxOf(nearLon(hl[1]));
+            float sx = sxOf(hl[1] + turn);
             float sy = syOf(mercY(hl[0]));
             if (sx < -40 || sy < -40 || sx > getWidth() + 40 || sy > getHeight() + 40) continue;
             boolean high = hl[3] > 0;

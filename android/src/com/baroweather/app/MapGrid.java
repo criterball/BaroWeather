@@ -4,6 +4,7 @@ import android.content.Context;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,105 +14,98 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.GZIPInputStream;
 
 /**
- * A regular latitude/longitude grid of forecast pressure, wind and cloud
- * around the current place, 4 days ahead in 3-hour steps (Open-Meteo,
- * one POST request for all points). Drawn by {@link WeatherMapView}.
+ * The forecast pressure, wind and cloud around the current view, 4 days ahead
+ * in 3-hour steps, cut out of {@link MapStore}; and the Open-Meteo download
+ * (one POST request for many points). Drawn by {@link WeatherMapView}.
  */
 final class MapGrid {
-    static final double STEP = 2.5;
-    static final int COLS = 27;     // 65 degrees of longitude
-    static final int ROWS = 19;     // 45 degrees of latitude
-    private static final long MAX_AGE_MS = 60L * 60L * 1000L;
-    private static final String CACHE_FILE = "map_grid.json";
+    static final double STEP = MapStore.STEP;
+    private static final String CACHE_FILE = "map_points.bin";
+    private static final String OLD_CACHE_FILE = "map_grid.json";
 
     /** Reports download progress (bytes so far) from the worker thread. */
     interface Progress {
         void onBytes(long bytes);
     }
 
+    /** The service's request limit is reached; try again after this many seconds. */
+    static final class BusyException extends Exception {
+        final int seconds;
+
+        BusyException(int seconds) {
+            super("The forecast service needs a pause");
+            this.seconds = seconds;
+        }
+    }
+
+    int[] window;                   // {r0, r1, c0, c1} of MapStore
+    int rows;
+    int cols;
     double south;
     double west;
     long[] times = new long[0];     // unix seconds (UTC)
-    float[][] pressure;             // [frame][row * COLS + col] hPa
+    float[][] pressure;             // [frame][row * cols + col] hPa; NaN where not loaded yet
     float[][] u;                    // km/h towards east
     float[][] v;                    // km/h towards north
     float[][] speed;                // km/h
     float[][] cloud;                // percent
-    long fetchedAt;
 
     int frames() {
         return times.length;
     }
 
     double north() {
-        return south + (ROWS - 1) * STEP;
+        return south + (rows - 1) * STEP;
     }
 
     double east() {
-        return west + (COLS - 1) * STEP;
+        return west + (cols - 1) * STEP;
     }
 
-    /** Grid origin (south-west corner) for a place: snapped to 5 degrees so nearby places share a cache. */
-    static double[] originFor(double lat, double lon) {
-        double cLat = Math.max(-55, Math.min(55, Math.round(lat / 5.0) * 5.0));
-        double cLon = Math.round(lon / 5.0) * 5.0;
-        return new double[] {cLat - (ROWS - 1) * STEP / 2.0, cLon - (COLS - 1) * STEP / 2.0};
-    }
-
-    static MapGrid load(Context context, double lat, double lon, boolean force, Progress progress)
-            throws Exception {
-        double[] origin = originFor(lat, lon);
+    /** Points saved by an earlier visit (under an hour old), or an empty store. */
+    static MapStore loadCache(Context context) {
+        new File(context.getCacheDir(), OLD_CACHE_FILE).delete();   // cache of version 0.5.1
         File cache = new File(context.getCacheDir(), CACHE_FILE);
-        if (!force && cache.exists()) {
+        if (cache.exists()) {
             try {
-                MapGrid cached = parse(readFile(cache));
-                if (Math.abs(cached.south - origin[0]) < 1e-6
-                        && Math.abs(cached.west - origin[1]) < 1e-6
-                        && System.currentTimeMillis() - cached.fetchedAt < MAX_AGE_MS) {
-                    return cached;
-                }
+                MapStore s = MapStore.fromBytes(readAll(new FileInputStream(cache), null),
+                        System.currentTimeMillis());
+                if (s != null) return s;
             } catch (Exception ignored) {
-                // Old or corrupt cache: download again.
+                // Damaged cache: start empty.
             }
         }
-        String raw = download(origin[0], origin[1], progress);
-        JSONObject wrapped = new JSONObject();
-        wrapped.put("south", origin[0]);
-        wrapped.put("west", origin[1]);
-        wrapped.put("fetched", System.currentTimeMillis());
-        String body = wrapped.toString();
-        // {"south":..,"west":..,"fetched":..,"data":[...]} without re-serialising the big array.
-        body = body.substring(0, body.length() - 1) + ",\"data\":" + raw + "}";
-        MapGrid grid = parse(body);
+        return new MapStore();
+    }
+
+    static void saveCache(Context context, MapStore store) {
         try {
-            OutputStream out = new FileOutputStream(cache);
-            out.write(body.getBytes("UTF-8"));
+            byte[] bytes = store.toBytes();
+            File tmp = new File(context.getCacheDir(), CACHE_FILE + ".tmp");
+            OutputStream out = new FileOutputStream(tmp);
+            out.write(bytes);
             out.close();
+            tmp.renameTo(new File(context.getCacheDir(), CACHE_FILE));
         } catch (Exception ignored) {
             // Cache is optional.
         }
-        return grid;
     }
 
-    private static String download(double south, double west, Progress progress) throws Exception {
+    static MapStore.Batch download(List<int[]> nodes, Progress progress) throws Exception {
         StringBuilder lats = new StringBuilder();
         StringBuilder lons = new StringBuilder();
-        for (int r = 0; r < ROWS; r++) {
-            for (int c = 0; c < COLS; c++) {
-                if (lats.length() > 0) {
-                    lats.append(',');
-                    lons.append(',');
-                }
-                double lon = west + c * STEP;
-                if (lon > 180) lon -= 360;
-                if (lon < -180) lon += 360;
-                lats.append(String.format(Locale.US, "%.2f", south + r * STEP));
-                lons.append(String.format(Locale.US, "%.2f", lon));
+        for (int[] n : nodes) {
+            if (lats.length() > 0) {
+                lats.append(',');
+                lons.append(',');
             }
+            lats.append(String.format(Locale.US, "%.1f", MapStore.latOfRow(n[0])));
+            lons.append(String.format(Locale.US, "%.1f", MapStore.lonOfCol(n[1])));
         }
         String form = "latitude=" + lats + "&longitude=" + lons
                 + "&hourly=pressure_msl,wind_speed_10m,wind_direction_10m,cloud_cover"
@@ -131,6 +125,18 @@ final class MapGrid {
             out.write(form.getBytes("UTF-8"));
             out.close();
             int status = connection.getResponseCode();
+            if (status == 429) {
+                InputStream err = connection.getErrorStream();
+                String why = "";
+                if (err != null) {
+                    String ec = connection.getContentEncoding();
+                    if (ec != null && ec.toLowerCase(Locale.US).contains("gzip")) {
+                        err = new GZIPInputStream(err);
+                    }
+                    why = new String(readAll(err, null), "UTF-8").toLowerCase(Locale.US);
+                }
+                throw new BusyException(why.contains("hourly") || why.contains("daily") ? 15 * 60 : 62);
+            }
             if (status < 200 || status >= 300) {
                 throw new IllegalStateException("Map data service returned HTTP " + status);
             }
@@ -139,7 +145,7 @@ final class MapGrid {
             if (enc != null && enc.toLowerCase(Locale.US).contains("gzip")) {
                 in = new GZIPInputStream(in);
             }
-            return new String(readAll(in, progress), "UTF-8");
+            return parse(new String(readAll(in, progress), "UTF-8"), nodes, System.currentTimeMillis());
         } finally {
             connection.disconnect();
         }
@@ -166,50 +172,42 @@ final class MapGrid {
         return bytes.toByteArray();
     }
 
-    private static String readFile(File file) throws Exception {
-        return new String(readAll(new FileInputStream(file), null), "UTF-8");
-    }
-
-    static MapGrid parse(String body) throws Exception {
-        JSONObject root = new JSONObject(body);
-        MapGrid g = new MapGrid();
-        g.south = root.getDouble("south");
-        g.west = root.getDouble("west");
-        g.fetchedAt = root.getLong("fetched");
-        JSONArray data = root.getJSONArray("data");
-        if (data.length() != ROWS * COLS) {
-            throw new IllegalStateException("Unexpected map grid size " + data.length());
+    static MapStore.Batch parse(String body, List<int[]> nodes, long fetchedAt) throws Exception {
+        // One point comes back as an object, several as a list.
+        Object root = new JSONTokener(body).nextValue();
+        JSONArray data = root instanceof JSONArray ? (JSONArray) root : new JSONArray().put(root);
+        if (data.length() != nodes.size()) {
+            throw new IllegalStateException("Unexpected number of map points " + data.length());
         }
         JSONArray t0 = data.getJSONObject(0).getJSONObject("hourly").getJSONArray("time");
-        int frames = t0.length();
-        g.times = new long[frames];
-        for (int i = 0; i < frames; i++) {
-            g.times[i] = t0.getLong(i);
+        MapStore.Batch b = new MapStore.Batch();
+        b.nodes = nodes;
+        b.fetchedAt = fetchedAt;
+        b.times = new long[t0.length()];
+        for (int i = 0; i < b.times.length; i++) {
+            b.times[i] = t0.getLong(i);
         }
-        int n = ROWS * COLS;
-        g.pressure = new float[frames][n];
-        g.u = new float[frames][n];
-        g.v = new float[frames][n];
-        g.speed = new float[frames][n];
-        g.cloud = new float[frames][n];
-        for (int p = 0; p < n; p++) {
+        b.values = new float[data.length()][b.times.length * MapStore.FIELDS];
+        for (int p = 0; p < b.values.length; p++) {
             JSONObject hourly = data.getJSONObject(p).getJSONObject("hourly");
             JSONArray pr = hourly.getJSONArray("pressure_msl");
             JSONArray sp = hourly.getJSONArray("wind_speed_10m");
             JSONArray dir = hourly.getJSONArray("wind_direction_10m");
             JSONArray cl = hourly.getJSONArray("cloud_cover");
-            for (int f = 0; f < frames; f++) {
-                g.pressure[f][p] = num(pr, f);
+            float[] out = b.values[p];
+            for (int f = 0; f < b.times.length; f++) {
                 float s = num(sp, f);
                 float d = (float) Math.toRadians(num(dir, f));
-                g.speed[f][p] = s;
+                int i = f * MapStore.FIELDS;
+                out[i] = num(pr, f);
                 // Direction is where the wind comes FROM.
-                g.u[f][p] = (float) (-s * Math.sin(d));
-                g.v[f][p] = (float) (-s * Math.cos(d));
-                g.cloud[f][p] = num(cl, f);
+                out[i + 1] = (float) (-s * Math.sin(d));
+                out[i + 2] = (float) (-s * Math.cos(d));
+                out[i + 3] = s;
+                out[i + 4] = num(cl, f);
             }
         }
-        return g;
+        return b;
     }
 
     private static float num(JSONArray a, int i) {
@@ -232,19 +230,17 @@ final class MapGrid {
 
     /** Fractional grid column/row for a position (may be outside the grid). */
     double colOf(double lon) {
-        double d = lon - west;
-        while (d < -180) d += 360;
-        while (d > 180) d -= 360;
-        return d / STEP;
+        double d = (lon - west) % 360;
+        return (d < 0 ? d + 360 : d) / STEP;
     }
 
     double rowOf(double lat) {
-        return (lat - south) / STEP;
+        return (Math.max(MapStore.LAT_MIN, Math.min(-MapStore.LAT_MIN, lat)) - south) / STEP;
     }
 
     /** Field value at a fractional time, bilinear in space and linear in time; NaN outside. */
     float sample(float[][] field, double time, double row, double col) {
-        if (row < 0 || col < 0 || row > ROWS - 1 || col > COLS - 1 || field == null) {
+        if (row < 0 || col < 0 || row > rows - 1 || col > cols - 1 || field == null) {
             return Float.NaN;
         }
         int f0 = (int) Math.floor(time);
@@ -259,15 +255,15 @@ final class MapGrid {
         return a + (bilinear(field[f1], row, col) - a) * ft;
     }
 
-    private static float bilinear(float[] g, double row, double col) {
-        int r0 = Math.min(ROWS - 2, (int) row);
-        int c0 = Math.min(COLS - 2, (int) col);
+    private float bilinear(float[] g, double row, double col) {
+        int r0 = Math.min(rows - 2, (int) row);
+        int c0 = Math.min(cols - 2, (int) col);
         float fr = (float) (row - r0);
         float fc = (float) (col - c0);
-        float a = g[r0 * COLS + c0];
-        float b = g[r0 * COLS + c0 + 1];
-        float c = g[(r0 + 1) * COLS + c0];
-        float d = g[(r0 + 1) * COLS + c0 + 1];
+        float a = g[r0 * cols + c0];
+        float b = g[r0 * cols + c0 + 1];
+        float c = g[(r0 + 1) * cols + c0];
+        float d = g[(r0 + 1) * cols + c0 + 1];
         return (a * (1 - fc) + b * fc) * (1 - fr) + (c * (1 - fc) + d * fc) * fr;
     }
 
@@ -276,7 +272,7 @@ final class MapGrid {
         int f0 = (int) Math.max(0, Math.min(frames() - 1, Math.floor(time)));
         int f1 = Math.min(frames() - 1, f0 + 1);
         float ft = (float) Math.max(0, Math.min(1, time - f0));
-        float[] out = new float[ROWS * COLS];
+        float[] out = new float[rows * cols];
         for (int i = 0; i < out.length; i++) {
             float a = field[f0][i];
             out[i] = (ft == 0f) ? a : a + (field[f1][i] - a) * ft;
